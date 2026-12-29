@@ -265,6 +265,11 @@ input:user-invalid, select:user-invalid {
   color: var(--warning);
 }
 
+.btn-success-soft {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+
 .btn-icon {
   padding: 0.45rem;
   min-inline-size: 2.25rem;
@@ -454,13 +459,61 @@ input:user-invalid, select:user-invalid {
     padding-inline: 1.25rem;
   }
   .metrics-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .duo-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
     align-items: start;
     gap: 1.15rem;
   }
+}
+
+/* Segmented Expense / Income Radio Toggle */
+.kind-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.kind-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.kind-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.kind-option input {
+  accent-color: var(--primary);
+  margin: 0;
+}
+
+.kind-option:has(input[value="expense"]:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+}
+
+.kind-option:has(input[value="income"]:checked) {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 14%, var(--surface));
+  color: var(--success);
 }
 
 /* Section Headers */

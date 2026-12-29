@@ -29,7 +29,7 @@
         </div>
         <div>
           <h1 class="brand-title">Duo 餘額帳本</h1>
-          <p class="brand-sub">銀行餘額 − 即將消費 ＝ 可用餘額</p>
+          <p class="brand-sub">銀行餘額 ＋ 即將收入 − 即將消費 ＝ 可用餘額</p>
         </div>
       </div>
 
@@ -72,7 +72,7 @@
       <div class="hero-top">
         <div>
           <div class="hero-label-row">
-            <h2 id="summary-heading" class="hero-label">扣除即將消費後・預計可用餘額</h2>
+            <h2 id="summary-heading" class="hero-label">計入即將收支後・預計可用餘額</h2>
             <span id="healthBadge" class="pill pill-success">✓ 餘額充裕</span>
           </div>
           <p id="netBalanceDisplay" class="hero-balance tabular-nums">HK$0</p>
@@ -80,13 +80,14 @@
 
         <div class="hero-cta-group">
           <button type="button" id="quickAddExpenseBtn" class="btn btn-primary">＋ 記一筆消費</button>
+          <button type="button" id="quickAddIncomeBtn" class="btn btn-success-soft">＋ 記一筆收入</button>
           <button type="button" id="quickAddBankBtn" class="btn btn-surface">＋ 新增銀行</button>
         </div>
       </div>
 
       <div class="progress-block">
         <div class="progress-meta">
-          <span>已預留消費佔銀行總額比例</span>
+          <span>待付消費佔總資金（銀行＋即將收入）比例</span>
           <strong id="usageRatioLabel" class="tabular-nums">0%</strong>
         </div>
         <div class="progress-track" role="progressbar" id="usageProgressBar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="已預留消費佔比">
@@ -101,13 +102,18 @@
           <span id="bankCountLabel" class="metric-sub">0 個帳戶</span>
         </div>
         <div class="metric-box">
-          <span class="metric-title">即將消費總計（待付）</span>
-          <span id="totalUpcomingDisplay" class="metric-value tabular-nums" style="color: var(--warning);">HK$0</span>
+          <span class="metric-title">即將收入（待入帳）</span>
+          <span id="totalIncomeDisplay" class="metric-value tabular-nums" style="color: var(--success);">+HK$0</span>
+          <span id="incomeCountLabel" class="metric-sub">0 筆待入帳</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">即將消費（待付）</span>
+          <span id="totalUpcomingDisplay" class="metric-value tabular-nums" style="color: var(--warning);">-HK$0</span>
           <span id="upcomingCountLabel" class="metric-sub">0 筆待付</span>
         </div>
         <div class="metric-box">
           <span class="metric-title">本月每日安全可用</span>
-          <span id="dailySafeDisplay" class="metric-value tabular-nums" style="color: var(--success);">HK$0</span>
+          <span id="dailySafeDisplay" class="metric-value tabular-nums" style="color: var(--primary);">HK$0</span>
           <span id="daysLeftLabel" class="metric-sub">依本月剩餘天數計算</span>
         </div>
       </div>
@@ -142,31 +148,37 @@
         </div>
       </section>
 
-      <!-- RIGHT: Upcoming Expenses -->
+      <!-- RIGHT: Upcoming Income & Expenses -->
       <section aria-labelledby="expenses-heading" class="card">
         <div class="section-head">
           <div>
-            <h2 id="expenses-heading" class="section-title">即將發生的消費</h2>
-            <p class="section-desc">勾選「已付」會自動從對應銀行扣款</p>
+            <h2 id="expenses-heading" class="section-title">即將收支（消費與收入）</h2>
+            <p class="section-desc">勾選後會自動從對應銀行扣款或入帳</p>
           </div>
-          <button type="button" id="addExpenseBtn" class="btn btn-primary">＋ 新增消費</button>
+          <div class="topbar-actions">
+            <button type="button" id="addIncomeBtn" class="btn btn-success-soft">＋ 收入</button>
+            <button type="button" id="addExpenseBtn" class="btn btn-primary">＋ 消費</button>
+          </div>
         </div>
 
         <div class="filter-bar">
-          <div class="tablist" role="tablist" aria-label="篩選消費狀態">
-            <button type="button" role="tab" data-filter="upcoming" aria-selected="true" class="filter-tab">待付款 (<span id="countUpcomingTab">0</span>)</button>
-            <button type="button" role="tab" data-filter="paid" aria-selected="false" class="filter-tab">已付款 (<span id="countPaidTab">0</span>)</button>
+          <div class="tablist" role="tablist" aria-label="篩選收支狀態">
+            <button type="button" role="tab" data-filter="upcoming" aria-selected="true" class="filter-tab">待處理 (<span id="countUpcomingTab">0</span>)</button>
+            <button type="button" role="tab" data-filter="paid" aria-selected="false" class="filter-tab">已完成 (<span id="countPaidTab">0</span>)</button>
             <button type="button" role="tab" data-filter="all" aria-selected="false" class="filter-tab">全部</button>
           </div>
           <button type="button" id="clearDemoBtn" class="text-link-btn hidden">清除範例資料</button>
         </div>
 
-        <ul id="expenseList" class="item-list" aria-label="消費項目列表"></ul>
+        <ul id="expenseList" class="item-list" aria-label="收支項目列表"></ul>
 
         <div id="expenseEmptyState" class="empty-box hidden">
-          <p id="expenseEmptyTitle" class="empty-title">目前沒有待付消費</p>
-          <p id="expenseEmptyDesc" class="empty-desc">把接下來的房租、卡數、訂閱或聚餐預算加進來，馬上知道還剩多少可用餘額。</p>
-          <button type="button" id="emptyAddExpenseBtn" class="btn btn-primary">新增即將消費</button>
+          <p id="expenseEmptyTitle" class="empty-title">目前沒有待處理收支</p>
+          <p id="expenseEmptyDesc" class="empty-desc">把接下來的出糧、收款、房租、卡數或聚餐預算加進來，馬上知道還剩多少可用餘額。</p>
+          <div class="hero-cta-group">
+            <button type="button" id="emptyAddExpenseBtn" class="btn btn-primary">新增即將消費</button>
+            <button type="button" id="emptyAddIncomeBtn" class="btn btn-success-soft">新增即將收入</button>
+          </div>
         </div>
       </section>
     </main>
@@ -221,7 +233,7 @@
     </form>
   </dialog>
 
-  <!-- MODAL 2: Add / Edit Expense -->
+  <!-- MODAL 2: Add / Edit Expense or Income -->
   <dialog id="expenseDialog" closedby="any" aria-labelledby="expenseDialogTitle">
     <form id="expenseForm" class="dialog-form" novalidate>
       <div class="dialog-head">
@@ -232,8 +244,22 @@
       <div class="dialog-body">
         <input type="hidden" id="expenseId" name="id">
 
+        <fieldset class="kind-fieldset">
+          <legend class="field-label">類型</legend>
+          <div class="kind-toggle">
+            <label class="kind-option">
+              <input type="radio" name="kind" id="kindExpense" value="expense" checked>
+              <span>− 即將消費（支出）</span>
+            </label>
+            <label class="kind-option">
+              <input type="radio" name="kind" id="kindIncome" value="income">
+              <span>＋ 即將收入（入帳）</span>
+            </label>
+          </div>
+        </fieldset>
+
         <div class="field">
-          <label for="expenseTitle" class="field-label">消費項目 <span aria-hidden="true">*</span></label>
+          <label for="expenseTitle" id="expenseTitleLabel" class="field-label">消費項目 <span aria-hidden="true">*</span></label>
           <input type="text" id="expenseTitle" name="title" required maxlength="60" placeholder="例如：交租、信用卡月結單、日本機票、Netflix" enterkeyhint="next" class="field-input">
           <p id="expenseTitleErr" class="field-error hidden" role="alert"></p>
         </div>
@@ -254,34 +280,26 @@
         <div class="field-grid">
           <div class="field">
             <label for="expenseCategory" class="field-label">分類</label>
-            <select id="expenseCategory" name="category" class="field-select">
-              <option value="固定帳單">固定帳單（租／水電／電話）</option>
-              <option value="信用卡數">信用卡月結單</option>
-              <option value="餐飲聚會">餐飲聚會</option>
-              <option value="交通出行">交通出行</option>
-              <option value="購物消費">購物消費</option>
-              <option value="訂閱服務">訂閱服務</option>
-              <option value="其他">其他</option>
-            </select>
+            <select id="expenseCategory" name="category" class="field-select"></select>
           </div>
 
           <div class="field">
-            <label for="expenseBankId" class="field-label">預計扣款銀行</label>
+            <label for="expenseBankId" id="expenseBankLabel" class="field-label">預計扣款銀行</label>
             <select id="expenseBankId" name="bankId" class="field-select"></select>
           </div>
         </div>
 
         <label class="check-row">
           <input type="checkbox" id="expenseRecurring" name="recurring" class="checkbox-input">
-          <span>這是每月固定支出（標示為定期項目）</span>
+          <span id="expenseRecurringLabel">這是每月固定支出（標示為定期項目）</span>
         </label>
       </div>
 
       <div class="dialog-foot">
-        <button type="button" id="deleteExpenseBtn" class="btn btn-danger-soft hidden">刪除此消費</button>
+        <button type="button" id="deleteExpenseBtn" class="btn btn-danger-soft hidden">刪除此項目</button>
         <div class="dialog-foot-right">
           <button type="button" data-close-dialog="expenseDialog" class="btn">取消</button>
-          <button type="submit" class="btn btn-primary">儲存消費</button>
+          <button type="submit" id="expenseSubmitBtn" class="btn btn-primary">儲存消費</button>
         </div>
       </div>
     </form>

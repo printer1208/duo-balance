@@ -24,12 +24,34 @@
       { id: 'b3', name: '八達通 / PayMe', balance: 860, type: 'digital', note: '日常交通與小額消費' }
     ],
     expenses: [
-      { id: 'e1', title: '下月房租', amount: 13500, dueDate: addDaysISO(3), category: '固定帳單', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
-      { id: 'e2', title: 'HSBC 信用卡月結單', amount: 4820, dueDate: addDaysISO(7), category: '信用卡數', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
-      { id: 'e3', title: '週末朋友聚餐', amount: 650, dueDate: addDaysISO(5), category: '餐飲聚會', bankId: 'b3', recurring: false, paid: false, source: 'manual' },
-      { id: 'e4', title: 'iCloud+ & 串流訂閱', amount: 168, dueDate: addDaysISO(10), category: '訂閱服務', bankId: 'b1', recurring: true, paid: false, source: 'manual' }
+      { id: 'inc1', kind: 'income', title: '月底出糧（薪金）', amount: 26000, dueDate: addDaysISO(2), category: '出糧／薪金', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
+      { id: 'e1', kind: 'expense', title: '下月房租', amount: 13500, dueDate: addDaysISO(3), category: '固定帳單', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
+      { id: 'e2', kind: 'expense', title: 'HSBC 信用卡月結單', amount: 4820, dueDate: addDaysISO(7), category: '信用卡數', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
+      { id: 'e3', kind: 'expense', title: '週末朋友聚餐', amount: 650, dueDate: addDaysISO(5), category: '餐飲聚會', bankId: 'b3', recurring: false, paid: false, source: 'manual' },
+      { id: 'e4', kind: 'expense', title: 'iCloud+ & 串流訂閱', amount: 168, dueDate: addDaysISO(10), category: '訂閱服務', bankId: 'b1', recurring: true, paid: false, source: 'manual' }
     ]
   });
+
+  const EXPENSE_CATEGORIES = [
+    { value: '固定帳單', label: '固定帳單（租／水電／電話）' },
+    { value: '信用卡數', label: '信用卡月結單' },
+    { value: '餐飲聚會', label: '餐飲聚會' },
+    { value: '交通出行', label: '交通出行' },
+    { value: '購物消費', label: '購物消費' },
+    { value: '訂閱服務', label: '訂閱服務' },
+    { value: '其他', label: '其他' }
+  ];
+
+  const INCOME_CATEGORIES = [
+    { value: '出糧／薪金', label: '出糧／薪金' },
+    { value: '獎金／佣金', label: '獎金／佣金' },
+    { value: '收款／轉帳', label: '收款／轉帳（FPS／PayMe）' },
+    { value: '投資股息', label: '投資股息／利息' },
+    { value: '退稅／退款', label: '退稅／退款' },
+    { value: '其他收入', label: '其他收入' }
+  ];
+
+  const isIncomeItem = (item) => item && item.kind === 'income';
 
   let state = loadState();
   let undoSnapshot = null;
@@ -210,10 +232,15 @@
 
   function render() {
     const totalBank = state.banks.reduce((sum, b) => sum + (Number(b.balance) || 0), 0);
-    const upcomingExpenses = state.expenses.filter((e) => !e.paid);
-    const paidExpenses = state.expenses.filter((e) => e.paid);
+    const pendingItems = state.expenses.filter((e) => !e.paid);
+    const completedItems = state.expenses.filter((e) => e.paid);
+    const upcomingExpenses = pendingItems.filter((e) => !isIncomeItem(e));
+    const upcomingIncomes = pendingItems.filter((e) => isIncomeItem(e));
+
     const totalUpcoming = upcomingExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const netBalance = totalBank - totalUpcoming;
+    const totalIncome = upcomingIncomes.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const netBalance = totalBank + totalIncome - totalUpcoming;
+    const totalFunds = totalBank + totalIncome;
     const daysLeft = daysRemainingInMonth();
     const dailySafe = netBalance > 0 ? netBalance / daysLeft : 0;
 
@@ -223,18 +250,20 @@
 
     document.getElementById('totalBankDisplay').textContent = fmtHKD(totalBank);
     document.getElementById('bankCountLabel').textContent = `${state.banks.length} 個帳戶`;
-    document.getElementById('totalUpcomingDisplay').textContent = fmtHKD(totalUpcoming);
+    document.getElementById('totalIncomeDisplay').textContent = `+${fmtHKD(totalIncome)}`;
+    document.getElementById('incomeCountLabel').textContent = `${upcomingIncomes.length} 筆待入帳`;
+    document.getElementById('totalUpcomingDisplay').textContent = `-${fmtHKD(totalUpcoming)}`;
     document.getElementById('upcomingCountLabel').textContent = `${upcomingExpenses.length} 筆待付`;
     document.getElementById('dailySafeDisplay').textContent = fmtHKD(dailySafe);
     document.getElementById('daysLeftLabel').textContent = `本月尚餘 ${daysLeft} 天`;
 
-    const ratio = totalBank > 0 ? Math.round((totalUpcoming / totalBank) * 100) : (totalUpcoming > 0 ? 100 : 0);
+    const ratio = totalFunds > 0 ? Math.round((totalUpcoming / totalFunds) * 100) : (totalUpcoming > 0 ? 100 : 0);
     const clampedRatio = Math.min(100, Math.max(0, ratio));
     const badge = document.getElementById('healthBadge');
     const fill = document.getElementById('usageBarFill');
     const progress = document.getElementById('usageProgressBar');
 
-    document.getElementById('usageRatioLabel').textContent = totalBank <= 0 && totalUpcoming > 0 ? '超過 100%' : `${ratio}%`;
+    document.getElementById('usageRatioLabel').textContent = totalFunds <= 0 && totalUpcoming > 0 ? '超過 100%' : `${ratio}%`;
     fill.style.width = `${clampedRatio}%`;
     progress.setAttribute('aria-valuenow', String(clampedRatio));
 
@@ -259,8 +288,8 @@
     renderBanks();
     renderCategoryBreakdown(upcomingExpenses, totalUpcoming);
 
-    document.getElementById('countUpcomingTab').textContent = String(upcomingExpenses.length);
-    document.getElementById('countPaidTab').textContent = String(paidExpenses.length);
+    document.getElementById('countUpcomingTab').textContent = String(pendingItems.length);
+    document.getElementById('countPaidTab').textContent = String(completedItems.length);
 
     document.querySelectorAll('.filter-tab').forEach((btn) => {
       btn.setAttribute('aria-selected', String(btn.dataset.filter === state.filter));
@@ -281,10 +310,13 @@
     empty.classList.add('hidden');
 
     state.banks.forEach((bank) => {
-      const plannedForBank = state.expenses
-        .filter((e) => !e.paid && e.bankId === bank.id)
+      const plannedOut = state.expenses
+        .filter((e) => !e.paid && !isIncomeItem(e) && e.bankId === bank.id)
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const afterBank = (Number(bank.balance) || 0) - plannedForBank;
+      const plannedIn = state.expenses
+        .filter((e) => !e.paid && isIncomeItem(e) && e.bankId === bank.id)
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const afterBank = (Number(bank.balance) || 0) + plannedIn - plannedOut;
 
       const li = document.createElement('li');
       li.className = 'bank-row';
@@ -308,13 +340,16 @@
 
       const sub = document.createElement('p');
       sub.className = 'row-meta';
-      if (plannedForBank > 0) {
-        sub.textContent = `待扣 ${fmtHKD(plannedForBank)} → 剩 ${fmtHKD(afterBank)}`;
+      if (plannedIn > 0 || plannedOut > 0) {
+        const parts = [];
+        if (plannedIn > 0) parts.push(`待入 +${fmtHKD(plannedIn)}`);
+        if (plannedOut > 0) parts.push(`待扣 -${fmtHKD(plannedOut)}`);
+        sub.textContent = `${parts.join(' · ')} → 預計 ${fmtHKD(afterBank)}`;
         if (afterBank < 0) sub.style.color = 'var(--error)';
       } else if (bank.note) {
         sub.textContent = bank.note;
       } else {
-        sub.textContent = '無待扣消費';
+        sub.textContent = '無待處理收支';
       }
       left.appendChild(sub);
 
@@ -411,24 +446,29 @@
       const titleEl = document.getElementById('expenseEmptyTitle');
       const descEl = document.getElementById('expenseEmptyDesc');
       if (state.filter === 'paid') {
-        titleEl.textContent = '還沒有已付款紀錄';
-        descEl.textContent = '勾選「已付款」或使用 Apple Wallet 捷徑入帳後，會顯示在這裡。';
+        titleEl.textContent = '還沒有已完成紀錄';
+        descEl.textContent = '勾選「已付款／已入帳」或透過 Apple Wallet 捷徑入帳後，會顯示在這裡。';
       } else {
-        titleEl.textContent = '目前沒有待付消費';
-        descEl.textContent = '把接下來的房租、卡數、訂閱或聚餐預算加進來，馬上知道還剩多少可用餘額。';
+        titleEl.textContent = '目前沒有待處理收支';
+        descEl.textContent = '把接下來的出糧、收款、房租、卡數或聚餐預算加進來，馬上知道還剩多少可用餘額。';
       }
       return;
     }
     empty.classList.add('hidden');
 
     items.forEach((exp) => {
+      const income = isIncomeItem(exp);
       const bank = state.banks.find((b) => b.id === exp.bankId);
       const li = document.createElement('li');
       li.className = `expense-row${exp.paid ? ' is-paid' : ''}`;
 
       const cbLabel = document.createElement('label');
       cbLabel.className = 'checkbox-wrap';
-      cbLabel.setAttribute('aria-label', exp.paid ? `將「${exp.title}」標記為待付款` : `將「${exp.title}」標記為已付款並從銀行扣款`);
+      if (income) {
+        cbLabel.setAttribute('aria-label', exp.paid ? `將收入「${exp.title}」改回待入帳` : `將收入「${exp.title}」標記為已入帳並加入銀行餘額`);
+      } else {
+        cbLabel.setAttribute('aria-label', exp.paid ? `將「${exp.title}」標記為待付款` : `將「${exp.title}」標記為已付款並從銀行扣款`);
+      }
 
       const cb = document.createElement('input');
       cb.type = 'checkbox';
@@ -450,6 +490,13 @@
       titleEl.textContent = exp.title;
       topRow.appendChild(titleEl);
 
+      if (income) {
+        const incPill = document.createElement('span');
+        incPill.className = 'pill pill-success';
+        incPill.textContent = '收入';
+        topRow.appendChild(incPill);
+      }
+
       if (exp.recurring) {
         const rec = document.createElement('span');
         rec.className = 'pill pill-primary';
@@ -466,7 +513,7 @@
 
       const metaRow = document.createElement('span');
       metaRow.className = 'row-meta';
-      const parts = [exp.category || '其他', formatShortDate(exp.dueDate)];
+      const parts = [exp.category || (income ? '其他收入' : '其他'), formatShortDate(exp.dueDate)];
       if (bank) parts.push(bank.name);
       metaRow.textContent = parts.join(' · ');
 
@@ -477,12 +524,21 @@
 
       const amtSpan = document.createElement('span');
       amtSpan.className = 'expense-amt tabular-nums';
-      amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--fg)';
-      amtSpan.textContent = `-${fmtHKD(exp.amount)}`;
+      if (income) {
+        amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--success)';
+        amtSpan.textContent = `+${fmtHKD(exp.amount)}`;
+      } else {
+        amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--fg)';
+        amtSpan.textContent = `-${fmtHKD(exp.amount)}`;
+      }
 
       const statusTag = document.createElement('span');
       statusTag.className = 'expense-status';
-      statusTag.textContent = exp.paid ? '已扣款' : '待付款';
+      if (income) {
+        statusTag.textContent = exp.paid ? '已入帳' : '待入帳';
+      } else {
+        statusTag.textContent = exp.paid ? '已扣款' : '待付款';
+      }
 
       amtWrap.append(amtSpan, statusTag);
       li.append(cbLabel, infoBtn, amtWrap);
@@ -495,18 +551,29 @@
     const exp = state.expenses.find((e) => e.id === expenseId);
     if (!exp) return;
 
+    const income = isIncomeItem(exp);
     const targetBank = state.banks.find((b) => b.id === exp.bankId) || state.banks[0];
     exp.paid = !exp.paid;
     state.isDemo = false;
 
     if (targetBank) {
-      if (exp.paid) {
+      if (income) {
+        if (exp.paid) {
+          targetBank.balance = Math.round(((Number(targetBank.balance) || 0) + exp.amount) * 100) / 100;
+          showToast(`已入帳「${exp.title}」，並加入「${targetBank.name}」+${fmtHKD(exp.amount)}`, true);
+        } else {
+          targetBank.balance = Math.round(((Number(targetBank.balance) || 0) - exp.amount) * 100) / 100;
+          showToast(`已取消「${exp.title}」入帳，從「${targetBank.name}」減回 ${fmtHKD(exp.amount)}`, true);
+        }
+      } else if (exp.paid) {
         targetBank.balance = Math.round(((Number(targetBank.balance) || 0) - exp.amount) * 100) / 100;
         showToast(`已付款「${exp.title}」，並從「${targetBank.name}」扣除 ${fmtHKD(exp.amount)}`, true);
       } else {
         targetBank.balance = Math.round(((Number(targetBank.balance) || 0) + exp.amount) * 100) / 100;
         showToast(`已取消「${exp.title}」付款，退回 ${fmtHKD(exp.amount)} 至「${targetBank.name}」`, true);
       }
+    } else if (income) {
+      showToast(exp.paid ? `已標記收入「${exp.title}」為已入帳` : `已恢復收入「${exp.title}」為待入帳`, true);
     } else {
       showToast(exp.paid ? `已標記「${exp.title}」為已付款` : `已恢復「${exp.title}」為待付款`, true);
     }
@@ -624,13 +691,51 @@
     });
   }
 
-  function openExpenseModal(exp = null) {
+  function syncTransactionModalKind(kind, selectedCategory = '') {
+    const isInc = kind === 'income';
+    const isEdit = Boolean(document.getElementById('expenseId').value);
     const titleEl = document.getElementById('expenseDialogTitle');
+    const titleLabel = document.getElementById('expenseTitleLabel');
+    const nameInput = document.getElementById('expenseTitle');
+    const bankLabel = document.getElementById('expenseBankLabel');
+    const recLabel = document.getElementById('expenseRecurringLabel');
+    const submitBtn = document.getElementById('expenseSubmitBtn');
+    const catEl = document.getElementById('expenseCategory');
+
+    document.getElementById('kindIncome').checked = isInc;
+    document.getElementById('kindExpense').checked = !isInc;
+
+    titleEl.textContent = isEdit
+      ? (isInc ? '編輯收入項目' : '編輯消費項目')
+      : (isInc ? '新增即將收入' : '新增即將消費');
+    titleLabel.innerHTML = isInc
+      ? '收入項目 <span aria-hidden="true">*</span>'
+      : '消費項目 <span aria-hidden="true">*</span>';
+    nameInput.placeholder = isInc
+      ? '例如：月底出糧、獎金、收租、朋友轉數快'
+      : '例如：交租、信用卡月結單、日本機票、Netflix';
+    bankLabel.textContent = isInc ? '預計入帳銀行' : '預計扣款銀行';
+    recLabel.textContent = isInc
+      ? '這是每月固定收入（例如每月出糧）'
+      : '這是每月固定支出（標示為定期項目）';
+    submitBtn.textContent = isInc ? '儲存收入' : '儲存消費';
+
+    const list = isInc ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+    catEl.innerHTML = '';
+    list.forEach((item) => {
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = item.label;
+      if (item.value === selectedCategory) opt.selected = true;
+      catEl.appendChild(opt);
+    });
+  }
+
+  function openExpenseModal(exp = null, defaultKind = 'expense') {
     const idEl = document.getElementById('expenseId');
     const nameEl = document.getElementById('expenseTitle');
     const amtEl = document.getElementById('expenseAmount');
     const dateEl = document.getElementById('expenseDueDate');
-    const catEl = document.getElementById('expenseCategory');
     const recEl = document.getElementById('expenseRecurring');
     const delBtn = document.getElementById('deleteExpenseBtn');
 
@@ -639,23 +744,22 @@
     populateBankSelect(exp ? exp.bankId : (state.banks[0]?.id || ''));
 
     if (exp) {
-      titleEl.textContent = '編輯消費項目';
+      const kind = isIncomeItem(exp) ? 'income' : 'expense';
       idEl.value = exp.id;
       nameEl.value = exp.title;
       amtEl.value = String(exp.amount);
       dateEl.value = exp.dueDate || todayISO();
-      catEl.value = exp.category || '其他';
       recEl.checked = Boolean(exp.recurring);
       delBtn.classList.remove('hidden');
+      syncTransactionModalKind(kind, exp.category || '');
     } else {
-      titleEl.textContent = '新增即將消費';
       idEl.value = '';
       nameEl.value = '';
       amtEl.value = '';
       dateEl.value = todayISO();
-      catEl.value = '固定帳單';
       recEl.checked = false;
       delBtn.classList.add('hidden');
+      syncTransactionModalKind(defaultKind);
     }
 
     expenseDialog.showModal();
@@ -756,9 +860,14 @@
     showToast(`已刪除帳戶「${bank.name}」`, true);
   });
 
+  document.getElementById('kindExpense').addEventListener('change', () => syncTransactionModalKind('expense'));
+  document.getElementById('kindIncome').addEventListener('change', () => syncTransactionModalKind('income'));
+
   document.getElementById('expenseForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = document.getElementById('expenseId').value.trim();
+    const kind = document.getElementById('kindIncome').checked ? 'income' : 'expense';
+    const isInc = kind === 'income';
     const title = document.getElementById('expenseTitle').value.trim();
     const amount = parseAmount(document.getElementById('expenseAmount').value);
     const dueDate = document.getElementById('expenseDueDate').value || todayISO();
@@ -768,7 +877,7 @@
 
     let firstInvalid = null;
     if (!title) {
-      setFieldError('expenseTitle', 'expenseTitleErr', '請輸入消費項目名稱');
+      setFieldError('expenseTitle', 'expenseTitleErr', isInc ? '請輸入收入項目名稱' : '請輸入消費項目名稱');
       firstInvalid = firstInvalid || document.getElementById('expenseTitle');
     }
     if (Number.isNaN(amount) || amount <= 0) {
@@ -786,6 +895,7 @@
     if (id) {
       const existing = state.expenses.find((x) => x.id === id);
       if (existing) {
+        existing.kind = kind;
         existing.title = title;
         existing.amount = amount;
         existing.dueDate = dueDate;
@@ -796,7 +906,8 @@
       showToast(`已更新「${title}」`, true);
     } else {
       state.expenses.unshift({
-        id: uid('e'),
+        id: uid(isInc ? 'inc' : 'e'),
+        kind,
         title,
         amount,
         dueDate,
@@ -807,7 +918,12 @@
         source: 'manual'
       });
       state.filter = 'upcoming';
-      showToast(`已加入即將消費「${title}」(${fmtHKD(amount)})`, true);
+      showToast(
+        isInc
+          ? `已加入即將收入「${title}」(+${fmtHKD(amount)})`
+          : `已加入即將消費「${title}」(-${fmtHKD(amount)})`,
+        true
+      );
     }
 
     saveState();
@@ -825,7 +941,7 @@
     saveState();
     expenseDialog.close();
     render();
-    showToast(`已刪除消費「${exp.title}」`, true);
+    showToast(`已刪除「${exp.title}」`, true);
   });
 
   document.getElementById('statusUndoBtn').addEventListener('click', () => {
@@ -960,9 +1076,13 @@
   document.getElementById('quickAddBankBtn').addEventListener('click', () => openBankModal(null));
   document.getElementById('emptyAddBankBtn').addEventListener('click', () => openBankModal(null));
 
-  document.getElementById('addExpenseBtn').addEventListener('click', () => openExpenseModal(null));
-  document.getElementById('quickAddExpenseBtn').addEventListener('click', () => openExpenseModal(null));
-  document.getElementById('emptyAddExpenseBtn').addEventListener('click', () => openExpenseModal(null));
+  document.getElementById('addExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense'));
+  document.getElementById('quickAddExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense'));
+  document.getElementById('emptyAddExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense'));
+
+  document.getElementById('addIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
+  document.getElementById('quickAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
+  document.getElementById('emptyAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
 
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());

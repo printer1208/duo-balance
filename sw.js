@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duo-balance-v2';
+const CACHE_NAME = 'duo-balance-v3';
 const ASSETS = [
   './',
   './index.html',
