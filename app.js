@@ -254,6 +254,7 @@
     }
 
     document.getElementById('clearDemoBtn').classList.toggle('hidden', !state.isDemo);
+    document.getElementById('demoBanner').classList.toggle('hidden', !state.isDemo);
 
     renderBanks();
     renderCategoryBreakdown(upcomingExpenses, totalUpcoming);
@@ -519,9 +520,10 @@
   const expenseDialog = document.getElementById('expenseDialog');
   const applePayDialog = document.getElementById('applePayDialog');
   const backupDialog = document.getElementById('backupDialog');
+  const clearConfirmDialog = document.getElementById('clearConfirmDialog');
 
   function setupDialogs() {
-    const dialogs = [bankDialog, expenseDialog, applePayDialog, backupDialog];
+    const dialogs = [bankDialog, expenseDialog, applePayDialog, backupDialog, clearConfirmDialog];
 
     dialogs.forEach((dlg) => {
       dlg.addEventListener('close', () => {
@@ -932,12 +934,25 @@
     showToast('已恢復示範範例資料', true);
   });
 
-  document.getElementById('clearDemoBtn').addEventListener('click', () => {
+  function clearAllData(msg) {
     snapshotForUndo();
     state = { isDemo: false, filter: 'upcoming', banks: [], expenses: [] };
     saveState();
     render();
-    showToast('已清除範例資料，點「＋ 新增帳戶」開始記錄', true);
+    showToast(msg, true);
+  }
+
+  document.getElementById('clearDemoBtn').addEventListener('click', () => {
+    clearAllData('已清除範例資料，點「＋ 新增帳戶」開始記錄');
+  });
+
+  document.getElementById('bannerClearDemoBtn').addEventListener('click', () => {
+    clearAllData('已清除範例資料，點「＋ 新增銀行」開始記錄');
+  });
+
+  document.getElementById('confirmClearAllBtn').addEventListener('click', () => {
+    clearConfirmDialog.close();
+    clearAllData('已清空所有資料，點「＋ 新增銀行」從零開始');
   });
 
   // Trigger buttons
@@ -951,6 +966,7 @@
 
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());
+  document.getElementById('openClearBtn').addEventListener('click', () => clearConfirmDialog.showModal());
 
   // Register Service Worker for offline PWA support
   if ('serviceWorker' in navigator) {

@@ -202,6 +202,19 @@ input:user-invalid, select:user-invalid {
   gap: 0.45rem;
 }
 
+.demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, var(--border));
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  font-size: 0.8rem;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;

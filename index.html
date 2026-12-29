@@ -47,9 +47,19 @@
           <span>備份</span>
         </button>
 
+        <button type="button" id="openClearBtn" class="btn btn-danger-soft" aria-label="清空全部資料">
+          <span>清空</span>
+        </button>
+
         <button type="button" id="themeToggleBtn" class="btn btn-surface btn-icon" aria-label="切換深淺模式">☾</button>
       </div>
     </header>
+
+    <!-- Prominent Demo Data Banner -->
+    <div id="demoBanner" class="demo-banner hidden" role="region" aria-label="示範資料提示">
+      <span>目前顯示示範範例資料，方便你先體驗計算效果。</span>
+      <button type="button" id="bannerClearDemoBtn" class="btn btn-danger-soft">一鍵清除範例</button>
+    </div>
 
     <!-- Status Toast -->
     <div id="statusToast" role="status" aria-live="polite" class="toast hidden">
@@ -370,6 +380,27 @@
       <div class="dialog-foot">
         <div class="dialog-foot-right">
           <button type="button" data-close-dialog="backupDialog" class="btn btn-primary">完成</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL 5: Confirm Clear All Data -->
+  <dialog id="clearConfirmDialog" closedby="any" aria-labelledby="clearConfirmTitle">
+    <div class="dialog-form">
+      <div class="dialog-head">
+        <h1 id="clearConfirmTitle" class="dialog-title">清空全部資料？</h1>
+        <button type="button" data-close-dialog="clearConfirmDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <p class="row-meta">這會清除目前所有的銀行帳戶與消費紀錄，讓你從零開始記自己的帳（清除後幾秒內仍可按下方「復原」救回）。</p>
+      </div>
+
+      <div class="dialog-foot">
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="clearConfirmDialog" class="btn" autofocus>取消</button>
+          <button type="button" id="confirmClearAllBtn" class="btn btn-danger-soft">確定清空</button>
         </div>
       </div>
     </div>
