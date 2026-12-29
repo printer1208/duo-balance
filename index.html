@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
   <div class="app-shell">
@@ -389,6 +389,11 @@
             <span class="row-title" style="color: var(--warning);">清空所有資料（從零開始）</span>
           </button>
 
+          <button type="button" id="forceRefreshBtn" class="action-tile">
+            <span class="row-title">檢查並更新至最新版本</span>
+            <span class="row-meta">保留帳目資料</span>
+          </button>
+
           <button type="button" id="restoreDemoBtn" class="action-tile">
             <span class="row-title">恢復示範範例資料</span>
           </button>
@@ -424,6 +429,6 @@
     </div>
   </dialog>
 
-  <script src="./app.js" defer></script>
+  <script src="./app.js?v=4" defer></script>
 </body>
 </html>
