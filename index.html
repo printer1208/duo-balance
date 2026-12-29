@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Duo 餘額">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Duo 餘額帳本：記錄銀行金額與即將發生的消費，即時掌握真正可用餘額，專為 iPhone Duo 打造。">
+  <title>Duo 餘額帳本</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="3"></rect>
+            <path d="M2 10h20"></path>
+            <path d="M16 14h2"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Duo 餘額帳本</h1>
+          <p class="brand-sub">銀行餘額 − 即將消費 ＝ 可用餘額</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" id="openApplePayBtn" class="btn btn-surface">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v4"></path>
+            <path d="M5 10h14a2 2 0 0 1 2 2v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-6a2 2 0 0 1 2-2Z"></path>
+            <path d="M7 10V7a5 5 0 0 1 10 0v3"></path>
+          </svg>
+          <span>Apple Wallet</span>
+        </button>
+
+        <button type="button" id="openBackupBtn" class="btn btn-surface" aria-label="備份與資料管理">
+          <span>備份</span>
+        </button>
+
+        <button type="button" id="themeToggleBtn" class="btn btn-surface btn-icon" aria-label="切換深淺模式">☾</button>
+      </div>
+    </header>
+
+    <!-- Status Toast -->
+    <div id="statusToast" role="status" aria-live="polite" class="toast hidden">
+      <span id="statusToastText"></span>
+      <button type="button" id="statusUndoBtn" class="toast-undo hidden">復原</button>
+    </div>
+
+    <!-- Hero Summary Card -->
+    <section aria-labelledby="summary-heading" class="card hero-card">
+      <div class="hero-top">
+        <div>
+          <div class="hero-label-row">
+            <h2 id="summary-heading" class="hero-label">扣除即將消費後・預計可用餘額</h2>
+            <span id="healthBadge" class="pill pill-success">✓ 餘額充裕</span>
+          </div>
+          <p id="netBalanceDisplay" class="hero-balance tabular-nums">HK$0</p>
+        </div>
+
+        <div class="hero-cta-group">
+          <button type="button" id="quickAddExpenseBtn" class="btn btn-primary">＋ 記一筆消費</button>
+          <button type="button" id="quickAddBankBtn" class="btn btn-surface">＋ 新增銀行</button>
+        </div>
+      </div>
+
+      <div class="progress-block">
+        <div class="progress-meta">
+          <span>已預留消費佔銀行總額比例</span>
+          <strong id="usageRatioLabel" class="tabular-nums">0%</strong>
+        </div>
+        <div class="progress-track" role="progressbar" id="usageProgressBar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="已預留消費佔比">
+          <div id="usageBarFill" class="progress-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-box">
+          <span class="metric-title">銀行與錢包總額</span>
+          <span id="totalBankDisplay" class="metric-value tabular-nums">HK$0</span>
+          <span id="bankCountLabel" class="metric-sub">0 個帳戶</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">即將消費總計（待付）</span>
+          <span id="totalUpcomingDisplay" class="metric-value tabular-nums" style="color: var(--warning);">HK$0</span>
+          <span id="upcomingCountLabel" class="metric-sub">0 筆待付</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">本月每日安全可用</span>
+          <span id="dailySafeDisplay" class="metric-value tabular-nums" style="color: var(--success);">HK$0</span>
+          <span id="daysLeftLabel" class="metric-sub">依本月剩餘天數計算</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Dual-Pane (7.6" unfolded) / Single-Column (5.4" folded) -->
+    <main class="duo-grid">
+      <!-- LEFT: Banks -->
+      <section aria-labelledby="banks-heading" class="card">
+        <div class="section-head">
+          <div>
+            <h2 id="banks-heading" class="section-title">我的銀行與錢包</h2>
+            <p class="section-desc">點一下金額快速更新餘額</p>
+          </div>
+          <button type="button" id="addBankBtn" class="btn">＋ 新增帳戶</button>
+        </div>
+
+        <ul id="bankList" class="item-list" aria-label="銀行帳戶列表"></ul>
+
+        <div id="bankEmptyState" class="empty-box hidden">
+          <p class="empty-title">還沒有銀行帳戶</p>
+          <p class="empty-desc">先新增你的常用銀行或電子錢包，系統就會即時算出真正可用餘額。</p>
+          <button type="button" id="emptyAddBankBtn" class="btn btn-primary">新增第一個帳戶</button>
+        </div>
+
+        <div id="categorySummaryBox" class="category-box">
+          <div class="progress-meta">
+            <span>待付消費分類分佈</span>
+            <span id="categoryTopLabel"></span>
+          </div>
+          <div id="categoryBars" class="stack-list"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Upcoming Expenses -->
+      <section aria-labelledby="expenses-heading" class="card">
+        <div class="section-head">
+          <div>
+            <h2 id="expenses-heading" class="section-title">即將發生的消費</h2>
+            <p class="section-desc">勾選「已付」會自動從對應銀行扣款</p>
+          </div>
+          <button type="button" id="addExpenseBtn" class="btn btn-primary">＋ 新增消費</button>
+        </div>
+
+        <div class="filter-bar">
+          <div class="tablist" role="tablist" aria-label="篩選消費狀態">
+            <button type="button" role="tab" data-filter="upcoming" aria-selected="true" class="filter-tab">待付款 (<span id="countUpcomingTab">0</span>)</button>
+            <button type="button" role="tab" data-filter="paid" aria-selected="false" class="filter-tab">已付款 (<span id="countPaidTab">0</span>)</button>
+            <button type="button" role="tab" data-filter="all" aria-selected="false" class="filter-tab">全部</button>
+          </div>
+          <button type="button" id="clearDemoBtn" class="text-link-btn hidden">清除範例資料</button>
+        </div>
+
+        <ul id="expenseList" class="item-list" aria-label="消費項目列表"></ul>
+
+        <div id="expenseEmptyState" class="empty-box hidden">
+          <p id="expenseEmptyTitle" class="empty-title">目前沒有待付消費</p>
+          <p id="expenseEmptyDesc" class="empty-desc">把接下來的房租、卡數、訂閱或聚餐預算加進來，馬上知道還剩多少可用餘額。</p>
+          <button type="button" id="emptyAddExpenseBtn" class="btn btn-primary">新增即將消費</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL 1: Add / Edit Bank -->
+  <dialog id="bankDialog" closedby="any" aria-labelledby="bankDialogTitle">
+    <form id="bankForm" class="dialog-form" novalidate>
+      <div class="dialog-head">
+        <h1 id="bankDialogTitle" class="dialog-title">新增銀行／錢包</h1>
+        <button type="button" data-close-dialog="bankDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <input type="hidden" id="bankId" name="id">
+
+        <div class="field">
+          <label for="bankName" class="field-label">帳戶名稱 <span aria-hidden="true">*</span></label>
+          <input type="text" id="bankName" name="name" required maxlength="40" placeholder="例如：HSBC 儲蓄、中銀、Mox、八達通" enterkeyhint="next" class="field-input">
+          <p id="bankNameErr" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label for="bankBalance" class="field-label">目前餘額（HK$） <span aria-hidden="true">*</span></label>
+          <input type="text" id="bankBalance" name="balance" inputmode="decimal" required placeholder="例如：28500" enterkeyhint="done" class="field-input tabular-nums">
+          <p id="bankBalanceErr" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field">
+          <label for="bankType" class="field-label">帳戶類型</label>
+          <select id="bankType" name="type" class="field-select">
+            <option value="bank">銀行戶口</option>
+            <option value="digital">電子錢包（八達通 / PayMe / AlipayHK）</option>
+            <option value="cash">現金</option>
+            <option value="savings">儲蓄／定期</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="bankNote" class="field-label">備註（選填）</label>
+          <input type="text" id="bankNote" name="note" maxlength="60" placeholder="例如：出糧戶口、Apple Pay 預設卡" enterkeyhint="done" class="field-input">
+        </div>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="button" id="deleteBankBtn" class="btn btn-danger-soft hidden">刪除此帳戶</button>
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="bankDialog" class="btn">取消</button>
+          <button type="submit" class="btn btn-primary">儲存帳戶</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL 2: Add / Edit Expense -->
+  <dialog id="expenseDialog" closedby="any" aria-labelledby="expenseDialogTitle">
+    <form id="expenseForm" class="dialog-form" novalidate>
+      <div class="dialog-head">
+        <h1 id="expenseDialogTitle" class="dialog-title">新增即將消費</h1>
+        <button type="button" data-close-dialog="expenseDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <input type="hidden" id="expenseId" name="id">
+
+        <div class="field">
+          <label for="expenseTitle" class="field-label">消費項目 <span aria-hidden="true">*</span></label>
+          <input type="text" id="expenseTitle" name="title" required maxlength="60" placeholder="例如：交租、信用卡月結單、日本機票、Netflix" enterkeyhint="next" class="field-input">
+          <p id="expenseTitleErr" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="expenseAmount" class="field-label">預計金額（HK$） <span aria-hidden="true">*</span></label>
+            <input type="text" id="expenseAmount" name="amount" inputmode="decimal" required placeholder="例如：1280" enterkeyhint="next" class="field-input tabular-nums">
+            <p id="expenseAmountErr" class="field-error hidden" role="alert"></p>
+          </div>
+
+          <div class="field">
+            <label for="expenseDueDate" class="field-label">預計日期</label>
+            <input type="date" id="expenseDueDate" name="dueDate" class="field-input">
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="expenseCategory" class="field-label">分類</label>
+            <select id="expenseCategory" name="category" class="field-select">
+              <option value="固定帳單">固定帳單（租／水電／電話）</option>
+              <option value="信用卡數">信用卡月結單</option>
+              <option value="餐飲聚會">餐飲聚會</option>
+              <option value="交通出行">交通出行</option>
+              <option value="購物消費">購物消費</option>
+              <option value="訂閱服務">訂閱服務</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="expenseBankId" class="field-label">預計扣款銀行</label>
+            <select id="expenseBankId" name="bankId" class="field-select"></select>
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input type="checkbox" id="expenseRecurring" name="recurring" class="checkbox-input">
+          <span>這是每月固定支出（標示為定期項目）</span>
+        </label>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="button" id="deleteExpenseBtn" class="btn btn-danger-soft hidden">刪除此消費</button>
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="expenseDialog" class="btn">取消</button>
+          <button type="submit" class="btn btn-primary">儲存消費</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL 3: Apple Wallet & iOS 27 Shortcuts -->
+  <dialog id="applePayDialog" closedby="any" aria-labelledby="applePayDialogTitle">
+    <div class="dialog-form">
+      <div class="dialog-head">
+        <h1 id="applePayDialogTitle" class="dialog-title">Apple Wallet 自動記帳（iOS 27）</h1>
+        <button type="button" data-close-dialog="applePayDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <div class="steps-box">
+          <strong style="color: var(--fg);">免費免伺服器：用 iOS 27「捷徑」直接自動入帳</strong>
+          <ol>
+            <li>打開 iPhone Duo 的<strong>「捷徑」</strong>App → 資料庫 →<strong>「自動化」</strong>→ 點「＋」</li>
+            <li>選擇<strong>「銀包（拍卡）」</strong>（或「通知」→ 選「銀包」）作為觸發器，設為立即執行</li>
+            <li>新增動作<strong>「打開 URL」</strong>，貼上以下網址並把 <code>AMOUNT</code>、<code>MERCHANT</code>、<code>CARD</code> 換成「捷徑輸入」的金額、商戶、卡名</li>
+          </ol>
+          <div id="shortcutUrlDisplay" class="code-box"></div>
+          <button type="button" id="copyShortcutUrlBtn" class="btn btn-surface">複製捷徑網址範本</button>
+        </div>
+
+        <div class="stack-list">
+          <span class="field-label">或先按下方按鈕測試模擬拍卡：</span>
+
+          <button type="button" data-sim-merchant="Starbucks 咖啡" data-sim-amount="52" data-sim-cat="餐飲聚會" class="action-tile sim-pay-btn">
+            <div>
+              <div class="row-title">Starbucks 咖啡</div>
+              <div class="row-meta">模擬 Apple Pay 拍卡・自動扣款</div>
+            </div>
+            <strong class="tabular-nums" style="color: var(--error);">-HK$52</strong>
+          </button>
+
+          <button type="button" data-sim-merchant="百佳超級市場" data-sim-amount="218.5" data-sim-cat="購物消費" class="action-tile sim-pay-btn">
+            <div>
+              <div class="row-title">百佳超級市場</div>
+              <div class="row-meta">模擬 Apple Pay 拍卡・自動扣款</div>
+            </div>
+            <strong class="tabular-nums" style="color: var(--error);">-HK$218.5</strong>
+          </button>
+
+          <button type="button" data-sim-merchant="Uber 搭車" data-sim-amount="96" data-sim-cat="交通出行" class="action-tile sim-pay-btn">
+            <div>
+              <div class="row-title">Uber 搭車</div>
+              <div class="row-meta">模擬 iOS 27 銀包通知觸發</div>
+            </div>
+            <strong class="tabular-nums" style="color: var(--error);">-HK$96</strong>
+          </button>
+        </div>
+      </div>
+
+      <div class="dialog-foot">
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="applePayDialog" class="btn btn-primary">知道了</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL 4: Backup / Import / Reset -->
+  <dialog id="backupDialog" closedby="any" aria-labelledby="backupDialogTitle">
+    <div class="dialog-form">
+      <div class="dialog-head">
+        <h1 id="backupDialogTitle" class="dialog-title">資料備份與管理</h1>
+        <button type="button" data-close-dialog="backupDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <p class="row-meta">你的帳目資料完全儲存在你自己的 iPhone 本機，不會傳送到任何外部伺服器。建議偶爾匯出 JSON 備份。</p>
+
+        <div class="stack-list">
+          <button type="button" id="exportJsonBtn" class="action-tile">
+            <span class="row-title">匯出備份檔案（JSON）</span>
+            <span class="row-meta">下載</span>
+          </button>
+
+          <label class="action-tile">
+            <span class="row-title">匯入備份檔案（JSON）</span>
+            <span class="row-meta">選擇檔案</span>
+            <input type="file" id="importJsonInput" accept="application/json,.json" class="sr-only">
+          </label>
+
+          <button type="button" id="resetBlankBtn" class="action-tile" style="border-color: color-mix(in srgb, var(--warning) 40%, var(--border));">
+            <span class="row-title" style="color: var(--warning);">清空所有資料（從零開始）</span>
+          </button>
+
+          <button type="button" id="restoreDemoBtn" class="action-tile">
+            <span class="row-title">恢復示範範例資料</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="dialog-foot">
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="backupDialog" class="btn btn-primary">完成</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "Duo 餘額帳本",
+  "short_name": "Duo 餘額",
+  "description": "記錄銀行金額與即將發生的消費，即時掌握真正可用餘額，專為 iPhone Duo 設計。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0a6cff",
+  "lang": "zh-HK",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,966 @@
+(() => {
+  const STORAGE_KEY = 'duo_balance_pwa_v1';
+  const THEME_KEY = 'duo_balance_theme_v1';
+
+  const todayISO = () => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const addDaysISO = (days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const createDemoState = () => ({
+    isDemo: true,
+    filter: 'upcoming',
+    banks: [
+      { id: 'b1', name: 'HSBC 滙豐儲蓄', balance: 28500, type: 'bank', note: '出糧／主要戶口' },
+      { id: 'b2', name: '中銀香港 BOCHK', balance: 12400, type: 'bank', note: '備用儲蓄' },
+      { id: 'b3', name: '八達通 / PayMe', balance: 860, type: 'digital', note: '日常交通與小額消費' }
+    ],
+    expenses: [
+      { id: 'e1', title: '下月房租', amount: 13500, dueDate: addDaysISO(3), category: '固定帳單', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
+      { id: 'e2', title: 'HSBC 信用卡月結單', amount: 4820, dueDate: addDaysISO(7), category: '信用卡數', bankId: 'b1', recurring: true, paid: false, source: 'manual' },
+      { id: 'e3', title: '週末朋友聚餐', amount: 650, dueDate: addDaysISO(5), category: '餐飲聚會', bankId: 'b3', recurring: false, paid: false, source: 'manual' },
+      { id: 'e4', title: 'iCloud+ & 串流訂閱', amount: 168, dueDate: addDaysISO(10), category: '訂閱服務', bankId: 'b1', recurring: true, paid: false, source: 'manual' }
+    ]
+  });
+
+  let state = loadState();
+  let undoSnapshot = null;
+  let toastTimer = null;
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return createDemoState();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.banks) || !Array.isArray(parsed.expenses)) {
+        return createDemoState();
+      }
+      return parsed;
+    } catch {
+      return createDemoState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
+
+  const fmtHKD = (val) => {
+    const num = Number(val) || 0;
+    const abs = Math.abs(num);
+    const formatted = abs.toLocaleString('zh-HK', {
+      minimumFractionDigits: abs % 1 === 0 ? 0 : 1,
+      maximumFractionDigits: 2
+    });
+    return num < 0 ? `-HK$${formatted}` : `HK$${formatted}`;
+  };
+
+  const uid = (prefix) => `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const parseAmount = (raw) => {
+    const cleaned = String(raw || '').replace(/[^\d.-]/g, '');
+    if (!cleaned) return NaN;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+  };
+
+  const typeLabelMap = {
+    bank: '銀行戶口',
+    digital: '電子錢包',
+    cash: '現金',
+    savings: '儲蓄／定期'
+  };
+
+  const chartColors = [
+    'var(--chart-1)',
+    'var(--chart-2)',
+    'var(--chart-3)',
+    'var(--chart-4)'
+  ];
+
+  function inferCategory(merchant) {
+    const m = String(merchant || '').toLowerCase();
+    if (/starbucks|pacific|mcdonald|kfc|cafe|coffee|茶|飯|餐廳|麵|壽司|sushi|deliveroo|foodpanda|keeta|eat/.test(m)) {
+      return '餐飲聚會';
+    }
+    if (/uber|mtr|港鐵|kmb|九巴|citybus|taxi|的士|octopus|八達通|shell|esso|parking|泊車/.test(m)) {
+      return '交通出行';
+    }
+    if (/parknshop|百佳|wellcome|惠康|7-eleven|circle k|ok便利|hktvmall|donki|aeon|uniqlo|apple store|amazon|taobao|shopping/.test(m)) {
+      return '購物消費';
+    }
+    if (/icloud|netflix|spotify|youtube|disney|chatgpt|claude|subscription|月費/.test(m)) {
+      return '訂閱服務';
+    }
+    if (/rent|租|clp|中電|hke|towngas|煤氣|水務|hkbn|pccw|csl|smartone/.test(m)) {
+      return '固定帳單';
+    }
+    return '其他';
+  }
+
+  function matchBankByCard(cardName) {
+    if (!state.banks.length) return null;
+    const needle = String(cardName || '').trim().toLowerCase();
+    if (needle) {
+      const exact = state.banks.find((b) =>
+        b.name.toLowerCase().includes(needle) ||
+        needle.includes(b.name.toLowerCase()) ||
+        (b.note && b.note.toLowerCase().includes(needle))
+      );
+      if (exact) return exact;
+    }
+    return state.banks[0];
+  }
+
+  function daysRemainingInMonth() {
+    const now = new Date();
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    return Math.max(1, lastDay - now.getDate() + 1);
+  }
+
+  function formatShortDate(iso) {
+    if (!iso) return '未設日期';
+    const parts = iso.split('-');
+    if (parts.length !== 3) return iso;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((d - today) / 86400000);
+    const md = `${Number(parts[1])}/${Number(parts[2])}`;
+    if (diffDays === 0) return `今天 (${md})`;
+    if (diffDays === 1) return `明天 (${md})`;
+    if (diffDays > 1 && diffDays <= 7) return `${diffDays} 天後 (${md})`;
+    if (diffDays < 0) return `已過期 (${md})`;
+    return md;
+  }
+
+  function showToast(message, allowUndo = false) {
+    const toast = document.getElementById('statusToast');
+    const textEl = document.getElementById('statusToastText');
+    const undoBtn = document.getElementById('statusUndoBtn');
+    textEl.textContent = message;
+    undoBtn.classList.toggle('hidden', !allowUndo);
+    toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toast.classList.add('hidden');
+    }, 4500);
+  }
+
+  function snapshotForUndo() {
+    undoSnapshot = JSON.parse(JSON.stringify(state));
+  }
+
+  function logApplePayTransaction({ merchant, amount, category, cardName }) {
+    const amt = parseAmount(amount);
+    if (Number.isNaN(amt) || amt <= 0) return false;
+    const cleanMerchant = String(merchant || 'Apple Pay 消費').trim().slice(0, 60) || 'Apple Pay 消費';
+    const resolvedCategory = category || inferCategory(cleanMerchant);
+    const targetBank = matchBankByCard(cardName);
+
+    snapshotForUndo();
+    state.isDemo = false;
+    if (targetBank) {
+      targetBank.balance = Math.round(((Number(targetBank.balance) || 0) - amt) * 100) / 100;
+    }
+    state.expenses.unshift({
+      id: uid('ap'),
+      title: cleanMerchant,
+      amount: amt,
+      dueDate: todayISO(),
+      category: resolvedCategory,
+      bankId: targetBank ? targetBank.id : '',
+      recurring: false,
+      paid: true,
+      source: 'apple-pay'
+    });
+    saveState();
+    render();
+    const bankSuffix = targetBank ? `（已扣「${targetBank.name}」）` : '';
+    showToast(`Apple Pay 自動入帳：${cleanMerchant} -${fmtHKD(amt)}${bankSuffix}`, true);
+    return true;
+  }
+
+  function processIncomingShortcutURL() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('ap') !== '1' && !params.has('amount')) return;
+    const amount = params.get('amount');
+    const merchant = params.get('merchant') || params.get('title') || 'Apple Pay 消費';
+    const cardName = params.get('card') || '';
+    const category = params.get('category') || '';
+
+    const ok = logApplePayTransaction({ merchant, amount, category, cardName });
+    if (ok) {
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      window.history.replaceState({}, document.title, cleanUrl);
+    }
+  }
+
+  function render() {
+    const totalBank = state.banks.reduce((sum, b) => sum + (Number(b.balance) || 0), 0);
+    const upcomingExpenses = state.expenses.filter((e) => !e.paid);
+    const paidExpenses = state.expenses.filter((e) => e.paid);
+    const totalUpcoming = upcomingExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const netBalance = totalBank - totalUpcoming;
+    const daysLeft = daysRemainingInMonth();
+    const dailySafe = netBalance > 0 ? netBalance / daysLeft : 0;
+
+    const netEl = document.getElementById('netBalanceDisplay');
+    netEl.textContent = fmtHKD(netBalance);
+    netEl.style.color = netBalance < 0 ? 'var(--error)' : 'var(--fg)';
+
+    document.getElementById('totalBankDisplay').textContent = fmtHKD(totalBank);
+    document.getElementById('bankCountLabel').textContent = `${state.banks.length} 個帳戶`;
+    document.getElementById('totalUpcomingDisplay').textContent = fmtHKD(totalUpcoming);
+    document.getElementById('upcomingCountLabel').textContent = `${upcomingExpenses.length} 筆待付`;
+    document.getElementById('dailySafeDisplay').textContent = fmtHKD(dailySafe);
+    document.getElementById('daysLeftLabel').textContent = `本月尚餘 ${daysLeft} 天`;
+
+    const ratio = totalBank > 0 ? Math.round((totalUpcoming / totalBank) * 100) : (totalUpcoming > 0 ? 100 : 0);
+    const clampedRatio = Math.min(100, Math.max(0, ratio));
+    const badge = document.getElementById('healthBadge');
+    const fill = document.getElementById('usageBarFill');
+    const progress = document.getElementById('usageProgressBar');
+
+    document.getElementById('usageRatioLabel').textContent = totalBank <= 0 && totalUpcoming > 0 ? '超過 100%' : `${ratio}%`;
+    fill.style.width = `${clampedRatio}%`;
+    progress.setAttribute('aria-valuenow', String(clampedRatio));
+
+    badge.className = 'pill';
+    if (netBalance < 0) {
+      badge.classList.add('pill-error');
+      badge.textContent = '⚠ 餘額不足（超支）';
+      fill.style.background = 'var(--error)';
+    } else if (ratio >= 80) {
+      badge.classList.add('pill-warning');
+      badge.textContent = '● 支出佔比較高';
+      fill.style.background = 'var(--warning)';
+    } else {
+      badge.classList.add('pill-success');
+      badge.textContent = '✓ 餘額充裕';
+      fill.style.background = 'var(--primary)';
+    }
+
+    document.getElementById('clearDemoBtn').classList.toggle('hidden', !state.isDemo);
+
+    renderBanks();
+    renderCategoryBreakdown(upcomingExpenses, totalUpcoming);
+
+    document.getElementById('countUpcomingTab').textContent = String(upcomingExpenses.length);
+    document.getElementById('countPaidTab').textContent = String(paidExpenses.length);
+
+    document.querySelectorAll('.filter-tab').forEach((btn) => {
+      btn.setAttribute('aria-selected', String(btn.dataset.filter === state.filter));
+    });
+
+    renderExpenses();
+  }
+
+  function renderBanks() {
+    const list = document.getElementById('bankList');
+    const empty = document.getElementById('bankEmptyState');
+    list.innerHTML = '';
+
+    if (state.banks.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    state.banks.forEach((bank) => {
+      const plannedForBank = state.expenses
+        .filter((e) => !e.paid && e.bankId === bank.id)
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const afterBank = (Number(bank.balance) || 0) - plannedForBank;
+
+      const li = document.createElement('li');
+      li.className = 'bank-row';
+
+      const left = document.createElement('div');
+      left.className = 'bank-info';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'row-title-line';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'row-title';
+      nameSpan.textContent = bank.name;
+
+      const typePill = document.createElement('span');
+      typePill.className = 'pill pill-muted';
+      typePill.textContent = typeLabelMap[bank.type] || '帳戶';
+
+      titleRow.append(nameSpan, typePill);
+      left.appendChild(titleRow);
+
+      const sub = document.createElement('p');
+      sub.className = 'row-meta';
+      if (plannedForBank > 0) {
+        sub.textContent = `待扣 ${fmtHKD(plannedForBank)} → 剩 ${fmtHKD(afterBank)}`;
+        if (afterBank < 0) sub.style.color = 'var(--error)';
+      } else if (bank.note) {
+        sub.textContent = bank.note;
+      } else {
+        sub.textContent = '無待扣消費';
+      }
+      left.appendChild(sub);
+
+      const balBtn = document.createElement('button');
+      balBtn.type = 'button';
+      balBtn.className = 'bank-balance-btn';
+      balBtn.setAttribute('aria-label', `編輯 ${bank.name} 餘額 ${fmtHKD(bank.balance)}`);
+
+      const valSpan = document.createElement('span');
+      valSpan.className = 'bank-balance-val tabular-nums';
+      valSpan.textContent = fmtHKD(bank.balance);
+
+      const editSpan = document.createElement('span');
+      editSpan.className = 'bank-balance-edit';
+      editSpan.textContent = '修改';
+
+      balBtn.append(valSpan, editSpan);
+      balBtn.addEventListener('click', () => openBankModal(bank));
+
+      li.append(left, balBtn);
+      list.appendChild(li);
+    });
+  }
+
+  function renderCategoryBreakdown(upcomingExpenses, totalUpcoming) {
+    const box = document.getElementById('categorySummaryBox');
+    const bars = document.getElementById('categoryBars');
+    const topLabel = document.getElementById('categoryTopLabel');
+    bars.innerHTML = '';
+
+    if (upcomingExpenses.length === 0 || totalUpcoming <= 0) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+
+    const totals = new Map();
+    upcomingExpenses.forEach((e) => {
+      const cat = e.category || '其他';
+      totals.set(cat, (totals.get(cat) || 0) + (Number(e.amount) || 0));
+    });
+
+    const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+    topLabel.textContent = `最高：${sorted[0][0]}`;
+
+    sorted.slice(0, 4).forEach(([cat, amt], idx) => {
+      const pct = Math.round((amt / totalUpcoming) * 100);
+      const row = document.createElement('div');
+      row.className = 'cat-row';
+
+      const labelRow = document.createElement('div');
+      labelRow.className = 'cat-label-line';
+
+      const catName = document.createElement('span');
+      catName.textContent = cat;
+
+      const catAmt = document.createElement('span');
+      catAmt.className = 'tabular-nums';
+      catAmt.style.color = 'var(--muted)';
+      catAmt.textContent = `${fmtHKD(amt)} (${pct}%)`;
+
+      labelRow.append(catName, catAmt);
+
+      const track = document.createElement('div');
+      track.className = 'cat-bar-track';
+
+      const bar = document.createElement('div');
+      bar.className = 'cat-bar-fill';
+      bar.style.width = `${Math.max(4, pct)}%`;
+      bar.style.background = chartColors[idx % chartColors.length];
+
+      track.appendChild(bar);
+      row.append(labelRow, track);
+      bars.appendChild(row);
+    });
+  }
+
+  function renderExpenses() {
+    const list = document.getElementById('expenseList');
+    const empty = document.getElementById('expenseEmptyState');
+    list.innerHTML = '';
+
+    let items = [...state.expenses];
+    if (state.filter === 'upcoming') items = items.filter((e) => !e.paid);
+    else if (state.filter === 'paid') items = items.filter((e) => e.paid);
+
+    items.sort((a, b) => {
+      if (a.paid !== b.paid) return a.paid ? 1 : -1;
+      return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+    });
+
+    if (items.length === 0) {
+      empty.classList.remove('hidden');
+      const titleEl = document.getElementById('expenseEmptyTitle');
+      const descEl = document.getElementById('expenseEmptyDesc');
+      if (state.filter === 'paid') {
+        titleEl.textContent = '還沒有已付款紀錄';
+        descEl.textContent = '勾選「已付款」或使用 Apple Wallet 捷徑入帳後，會顯示在這裡。';
+      } else {
+        titleEl.textContent = '目前沒有待付消費';
+        descEl.textContent = '把接下來的房租、卡數、訂閱或聚餐預算加進來，馬上知道還剩多少可用餘額。';
+      }
+      return;
+    }
+    empty.classList.add('hidden');
+
+    items.forEach((exp) => {
+      const bank = state.banks.find((b) => b.id === exp.bankId);
+      const li = document.createElement('li');
+      li.className = `expense-row${exp.paid ? ' is-paid' : ''}`;
+
+      const cbLabel = document.createElement('label');
+      cbLabel.className = 'checkbox-wrap';
+      cbLabel.setAttribute('aria-label', exp.paid ? `將「${exp.title}」標記為待付款` : `將「${exp.title}」標記為已付款並從銀行扣款`);
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = Boolean(exp.paid);
+      cb.className = 'checkbox-input';
+      cb.addEventListener('change', () => toggleExpensePaid(exp.id));
+      cbLabel.appendChild(cb);
+
+      const infoBtn = document.createElement('button');
+      infoBtn.type = 'button';
+      infoBtn.className = 'expense-main-btn';
+      infoBtn.addEventListener('click', () => openExpenseModal(exp));
+
+      const topRow = document.createElement('div');
+      topRow.className = 'row-title-line';
+
+      const titleEl = document.createElement('span');
+      titleEl.className = 'row-title';
+      titleEl.textContent = exp.title;
+      topRow.appendChild(titleEl);
+
+      if (exp.recurring) {
+        const rec = document.createElement('span');
+        rec.className = 'pill pill-primary';
+        rec.textContent = '每月';
+        topRow.appendChild(rec);
+      }
+
+      if (exp.source === 'apple-pay') {
+        const ap = document.createElement('span');
+        ap.className = 'pill pill-success';
+        ap.textContent = 'Apple Pay';
+        topRow.appendChild(ap);
+      }
+
+      const metaRow = document.createElement('span');
+      metaRow.className = 'row-meta';
+      const parts = [exp.category || '其他', formatShortDate(exp.dueDate)];
+      if (bank) parts.push(bank.name);
+      metaRow.textContent = parts.join(' · ');
+
+      infoBtn.append(topRow, metaRow);
+
+      const amtWrap = document.createElement('div');
+      amtWrap.className = 'expense-amt-wrap';
+
+      const amtSpan = document.createElement('span');
+      amtSpan.className = 'expense-amt tabular-nums';
+      amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--fg)';
+      amtSpan.textContent = `-${fmtHKD(exp.amount)}`;
+
+      const statusTag = document.createElement('span');
+      statusTag.className = 'expense-status';
+      statusTag.textContent = exp.paid ? '已扣款' : '待付款';
+
+      amtWrap.append(amtSpan, statusTag);
+      li.append(cbLabel, infoBtn, amtWrap);
+      list.appendChild(li);
+    });
+  }
+
+  function toggleExpensePaid(expenseId) {
+    snapshotForUndo();
+    const exp = state.expenses.find((e) => e.id === expenseId);
+    if (!exp) return;
+
+    const targetBank = state.banks.find((b) => b.id === exp.bankId) || state.banks[0];
+    exp.paid = !exp.paid;
+    state.isDemo = false;
+
+    if (targetBank) {
+      if (exp.paid) {
+        targetBank.balance = Math.round(((Number(targetBank.balance) || 0) - exp.amount) * 100) / 100;
+        showToast(`已付款「${exp.title}」，並從「${targetBank.name}」扣除 ${fmtHKD(exp.amount)}`, true);
+      } else {
+        targetBank.balance = Math.round(((Number(targetBank.balance) || 0) + exp.amount) * 100) / 100;
+        showToast(`已取消「${exp.title}」付款，退回 ${fmtHKD(exp.amount)} 至「${targetBank.name}」`, true);
+      }
+    } else {
+      showToast(exp.paid ? `已標記「${exp.title}」為已付款` : `已恢復「${exp.title}」為待付款`, true);
+    }
+
+    saveState();
+    render();
+  }
+
+  // Dialogs + Progressive light-dismiss fallback (Modern Web Guidance)
+  const bankDialog = document.getElementById('bankDialog');
+  const expenseDialog = document.getElementById('expenseDialog');
+  const applePayDialog = document.getElementById('applePayDialog');
+  const backupDialog = document.getElementById('backupDialog');
+
+  function setupDialogs() {
+    const dialogs = [bankDialog, expenseDialog, applePayDialog, backupDialog];
+
+    dialogs.forEach((dlg) => {
+      dlg.addEventListener('close', () => {
+        dlg.returnValue = '';
+      });
+    });
+
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      const isOutside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      dialogs.forEach((dlg) => {
+        let pressedOutside = false;
+        dlg.addEventListener('pointerdown', (e) => { pressedOutside = isOutside(e, dlg); });
+        dlg.addEventListener('pointerup', (e) => {
+          if (pressedOutside && isOutside(e, dlg)) dlg.close();
+        });
+      });
+    }
+
+    document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.getElementById(btn.dataset.closeDialog)?.close();
+      });
+    });
+  }
+
+  function setFieldError(inputId, errId, msg) {
+    const input = document.getElementById(inputId);
+    const err = document.getElementById(errId);
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', errId);
+    err.textContent = msg;
+    err.classList.remove('hidden');
+  }
+
+  function clearFieldError(inputId, errId) {
+    const input = document.getElementById(inputId);
+    const err = document.getElementById(errId);
+    input.removeAttribute('aria-invalid');
+    input.removeAttribute('aria-describedby');
+    err.textContent = '';
+    err.classList.add('hidden');
+  }
+
+  function openBankModal(bank = null) {
+    const titleEl = document.getElementById('bankDialogTitle');
+    const idEl = document.getElementById('bankId');
+    const nameEl = document.getElementById('bankName');
+    const balEl = document.getElementById('bankBalance');
+    const typeEl = document.getElementById('bankType');
+    const noteEl = document.getElementById('bankNote');
+    const delBtn = document.getElementById('deleteBankBtn');
+
+    clearFieldError('bankName', 'bankNameErr');
+    clearFieldError('bankBalance', 'bankBalanceErr');
+
+    if (bank) {
+      titleEl.textContent = '修改銀行／錢包餘額';
+      idEl.value = bank.id;
+      nameEl.value = bank.name;
+      balEl.value = String(bank.balance);
+      typeEl.value = bank.type || 'bank';
+      noteEl.value = bank.note || '';
+      delBtn.classList.remove('hidden');
+    } else {
+      titleEl.textContent = '新增銀行／錢包';
+      idEl.value = '';
+      nameEl.value = '';
+      balEl.value = '';
+      typeEl.value = 'bank';
+      noteEl.value = '';
+      delBtn.classList.add('hidden');
+    }
+
+    bankDialog.showModal();
+    (bank ? balEl : nameEl).focus();
+    if (bank) balEl.select();
+  }
+
+  function populateBankSelect(selectedId) {
+    const sel = document.getElementById('expenseBankId');
+    sel.innerHTML = '';
+    if (state.banks.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '未指定帳戶';
+      sel.appendChild(opt);
+      return;
+    }
+    state.banks.forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = `${b.name} (${fmtHKD(b.balance)})`;
+      if (b.id === selectedId) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  }
+
+  function openExpenseModal(exp = null) {
+    const titleEl = document.getElementById('expenseDialogTitle');
+    const idEl = document.getElementById('expenseId');
+    const nameEl = document.getElementById('expenseTitle');
+    const amtEl = document.getElementById('expenseAmount');
+    const dateEl = document.getElementById('expenseDueDate');
+    const catEl = document.getElementById('expenseCategory');
+    const recEl = document.getElementById('expenseRecurring');
+    const delBtn = document.getElementById('deleteExpenseBtn');
+
+    clearFieldError('expenseTitle', 'expenseTitleErr');
+    clearFieldError('expenseAmount', 'expenseAmountErr');
+    populateBankSelect(exp ? exp.bankId : (state.banks[0]?.id || ''));
+
+    if (exp) {
+      titleEl.textContent = '編輯消費項目';
+      idEl.value = exp.id;
+      nameEl.value = exp.title;
+      amtEl.value = String(exp.amount);
+      dateEl.value = exp.dueDate || todayISO();
+      catEl.value = exp.category || '其他';
+      recEl.checked = Boolean(exp.recurring);
+      delBtn.classList.remove('hidden');
+    } else {
+      titleEl.textContent = '新增即將消費';
+      idEl.value = '';
+      nameEl.value = '';
+      amtEl.value = '';
+      dateEl.value = todayISO();
+      catEl.value = '固定帳單';
+      recEl.checked = false;
+      delBtn.classList.add('hidden');
+    }
+
+    expenseDialog.showModal();
+    nameEl.focus();
+  }
+
+  // Theme management
+  function applyTheme(mode) {
+    const root = document.documentElement;
+    if (mode === 'light' || mode === 'dark') {
+      root.dataset.theme = mode;
+    } else {
+      delete root.dataset.theme;
+    }
+    try {
+      localStorage.setItem(THEME_KEY, mode);
+    } catch {}
+    const btn = document.getElementById('themeToggleBtn');
+    const isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    btn.setAttribute('aria-label', isDark ? '切換至淺色模式' : '切換至深色模式');
+    btn.textContent = isDark ? '☀' : '☾';
+  }
+
+  function initTheme() {
+    let saved = 'auto';
+    try {
+      saved = localStorage.getItem(THEME_KEY) || 'auto';
+    } catch {}
+    applyTheme(saved);
+    document.getElementById('themeToggleBtn').addEventListener('click', () => {
+      const current = document.documentElement.dataset.theme;
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const currentlyDark = current === 'dark' || (!current && prefersDark);
+      applyTheme(currentlyDark ? 'light' : 'dark');
+    });
+  }
+
+  // Form listeners
+  document.getElementById('bankName').addEventListener('input', () => clearFieldError('bankName', 'bankNameErr'));
+  document.getElementById('bankBalance').addEventListener('input', () => clearFieldError('bankBalance', 'bankBalanceErr'));
+  document.getElementById('expenseTitle').addEventListener('input', () => clearFieldError('expenseTitle', 'expenseTitleErr'));
+  document.getElementById('expenseAmount').addEventListener('input', () => clearFieldError('expenseAmount', 'expenseAmountErr'));
+
+  document.getElementById('bankForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = document.getElementById('bankId').value.trim();
+    const name = document.getElementById('bankName').value.trim();
+    const balance = parseAmount(document.getElementById('bankBalance').value);
+    const type = document.getElementById('bankType').value;
+    const note = document.getElementById('bankNote').value.trim();
+
+    let firstInvalid = null;
+    if (!name) {
+      setFieldError('bankName', 'bankNameErr', '請輸入銀行或錢包名稱');
+      firstInvalid = firstInvalid || document.getElementById('bankName');
+    }
+    if (Number.isNaN(balance)) {
+      setFieldError('bankBalance', 'bankBalanceErr', '請輸入有效的數字金額');
+      firstInvalid = firstInvalid || document.getElementById('bankBalance');
+    }
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
+
+    snapshotForUndo();
+    state.isDemo = false;
+
+    if (id) {
+      const existing = state.banks.find((b) => b.id === id);
+      if (existing) {
+        existing.name = name;
+        existing.balance = balance;
+        existing.type = type;
+        existing.note = note;
+      }
+      showToast(`已更新「${name}」餘額為 ${fmtHKD(balance)}`, true);
+    } else {
+      state.banks.push({ id: uid('b'), name, balance, type, note });
+      showToast(`已新增帳戶「${name}」`, true);
+    }
+
+    saveState();
+    bankDialog.close();
+    render();
+  });
+
+  document.getElementById('deleteBankBtn').addEventListener('click', () => {
+    const id = document.getElementById('bankId').value;
+    const bank = state.banks.find((b) => b.id === id);
+    if (!bank) return;
+    snapshotForUndo();
+    state.banks = state.banks.filter((b) => b.id !== id);
+    state.isDemo = false;
+    saveState();
+    bankDialog.close();
+    render();
+    showToast(`已刪除帳戶「${bank.name}」`, true);
+  });
+
+  document.getElementById('expenseForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = document.getElementById('expenseId').value.trim();
+    const title = document.getElementById('expenseTitle').value.trim();
+    const amount = parseAmount(document.getElementById('expenseAmount').value);
+    const dueDate = document.getElementById('expenseDueDate').value || todayISO();
+    const category = document.getElementById('expenseCategory').value;
+    const bankId = document.getElementById('expenseBankId').value;
+    const recurring = document.getElementById('expenseRecurring').checked;
+
+    let firstInvalid = null;
+    if (!title) {
+      setFieldError('expenseTitle', 'expenseTitleErr', '請輸入消費項目名稱');
+      firstInvalid = firstInvalid || document.getElementById('expenseTitle');
+    }
+    if (Number.isNaN(amount) || amount <= 0) {
+      setFieldError('expenseAmount', 'expenseAmountErr', '請輸入大於 0 的金額');
+      firstInvalid = firstInvalid || document.getElementById('expenseAmount');
+    }
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
+
+    snapshotForUndo();
+    state.isDemo = false;
+
+    if (id) {
+      const existing = state.expenses.find((x) => x.id === id);
+      if (existing) {
+        existing.title = title;
+        existing.amount = amount;
+        existing.dueDate = dueDate;
+        existing.category = category;
+        existing.bankId = bankId;
+        existing.recurring = recurring;
+      }
+      showToast(`已更新「${title}」`, true);
+    } else {
+      state.expenses.unshift({
+        id: uid('e'),
+        title,
+        amount,
+        dueDate,
+        category,
+        bankId,
+        recurring,
+        paid: false,
+        source: 'manual'
+      });
+      state.filter = 'upcoming';
+      showToast(`已加入即將消費「${title}」(${fmtHKD(amount)})`, true);
+    }
+
+    saveState();
+    expenseDialog.close();
+    render();
+  });
+
+  document.getElementById('deleteExpenseBtn').addEventListener('click', () => {
+    const id = document.getElementById('expenseId').value;
+    const exp = state.expenses.find((x) => x.id === id);
+    if (!exp) return;
+    snapshotForUndo();
+    state.expenses = state.expenses.filter((x) => x.id !== id);
+    state.isDemo = false;
+    saveState();
+    expenseDialog.close();
+    render();
+    showToast(`已刪除消費「${exp.title}」`, true);
+  });
+
+  document.getElementById('statusUndoBtn').addEventListener('click', () => {
+    if (!undoSnapshot) return;
+    state = undoSnapshot;
+    undoSnapshot = null;
+    saveState();
+    render();
+    showToast('已復原上一步操作', false);
+  });
+
+  // Apple Pay Shortcut URL & Simulator
+  const baseAppUrl = `${window.location.origin}${window.location.pathname}`;
+  const shortcutTemplate = `${baseAppUrl}?ap=1&amount=AMOUNT&merchant=MERCHANT&card=CARD`;
+  document.getElementById('shortcutUrlDisplay').textContent = shortcutTemplate;
+
+  document.getElementById('copyShortcutUrlBtn').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(shortcutTemplate);
+      showToast('已複製捷徑網址範本', false);
+    } catch {
+      showToast('請手動長按上方網址複製', false);
+    }
+  });
+
+  document.querySelectorAll('.sim-pay-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      logApplePayTransaction({
+        merchant: btn.dataset.simMerchant,
+        amount: btn.dataset.simAmount,
+        category: btn.dataset.simCat,
+        cardName: ''
+      });
+      state.filter = 'all';
+      saveState();
+      applePayDialog.close();
+      render();
+    });
+  });
+
+  // Filter tabs
+  document.querySelectorAll('.filter-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      state.filter = tab.dataset.filter;
+      saveState();
+      render();
+    });
+  });
+
+  // Backup / Import / Reset
+  document.getElementById('exportJsonBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `duo-balance-backup-${todayISO()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已匯出 JSON 備份檔', false);
+  });
+
+  document.getElementById('importJsonInput').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (!Array.isArray(data.banks) || !Array.isArray(data.expenses)) {
+          throw new Error('格式不符');
+        }
+        snapshotForUndo();
+        state = {
+          isDemo: false,
+          filter: data.filter || 'upcoming',
+          banks: data.banks,
+          expenses: data.expenses
+        };
+        saveState();
+        backupDialog.close();
+        render();
+        showToast('已成功匯入備份資料', true);
+      } catch {
+        showToast('匯入失敗：檔案格式不正確', false);
+      }
+      e.target.value = '';
+    };
+    reader.readAsText(file);
+  });
+
+  document.getElementById('resetBlankBtn').addEventListener('click', () => {
+    snapshotForUndo();
+    state = { isDemo: false, filter: 'upcoming', banks: [], expenses: [] };
+    saveState();
+    backupDialog.close();
+    render();
+    showToast('已清空資料，現在可以輸入你自己的銀行與消費', true);
+  });
+
+  document.getElementById('restoreDemoBtn').addEventListener('click', () => {
+    snapshotForUndo();
+    state = createDemoState();
+    saveState();
+    backupDialog.close();
+    render();
+    showToast('已恢復示範範例資料', true);
+  });
+
+  document.getElementById('clearDemoBtn').addEventListener('click', () => {
+    snapshotForUndo();
+    state = { isDemo: false, filter: 'upcoming', banks: [], expenses: [] };
+    saveState();
+    render();
+    showToast('已清除範例資料，點「＋ 新增帳戶」開始記錄', true);
+  });
+
+  // Trigger buttons
+  document.getElementById('addBankBtn').addEventListener('click', () => openBankModal(null));
+  document.getElementById('quickAddBankBtn').addEventListener('click', () => openBankModal(null));
+  document.getElementById('emptyAddBankBtn').addEventListener('click', () => openBankModal(null));
+
+  document.getElementById('addExpenseBtn').addEventListener('click', () => openExpenseModal(null));
+  document.getElementById('quickAddExpenseBtn').addEventListener('click', () => openExpenseModal(null));
+  document.getElementById('emptyAddExpenseBtn').addEventListener('click', () => openExpenseModal(null));
+
+  document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
+  document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());
+
+  // Register Service Worker for offline PWA support
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
+  initTheme();
+  setupDialogs();
+  render();
+  processIncomingShortcutURL();
+})();
