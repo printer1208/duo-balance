@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
   <div class="app-shell">
@@ -119,6 +119,42 @@
       </div>
     </section>
 
+    <!-- Monthly Recurring Cashflow Card -->
+    <section aria-labelledby="monthly-heading" class="card monthly-card">
+      <div class="section-head" style="margin-bottom: 0.75rem;">
+        <div class="hero-label-row">
+          <h2 id="monthly-heading" class="section-title">每月固定收支・每月可用額</h2>
+          <span id="monthlyBadge" class="pill pill-muted">未設定每月項目</span>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="addMonthlyIncomeBtn" class="btn btn-success-soft">＋ 每月收入</button>
+          <button type="button" id="addMonthlyExpenseBtn" class="btn btn-surface">＋ 每月支出</button>
+        </div>
+      </div>
+
+      <div class="monthly-metrics">
+        <div class="metric-box">
+          <span class="metric-title">每月固定收入</span>
+          <span id="monthlyIncomeDisplay" class="metric-value tabular-nums" style="color: var(--success);">+HK$0</span>
+          <span id="monthlyIncomeCountLabel" class="metric-sub">0 筆固定收入</span>
+        </div>
+        <div class="metric-box">
+          <span class="metric-title">每月固定支出</span>
+          <span id="monthlyExpenseDisplay" class="metric-value tabular-nums" style="color: var(--warning);">-HK$0</span>
+          <span id="monthlyExpenseCountLabel" class="metric-sub">0 筆固定支出</span>
+        </div>
+        <div class="metric-box metric-box-highlight">
+          <span class="metric-title">扣完每月開支・每月可用額</span>
+          <span id="monthlyAvailableDisplay" class="metric-value tabular-nums">HK$0</span>
+          <span id="monthlyDailyLabel" class="metric-sub">平均每日可用 HK$0</span>
+        </div>
+      </div>
+
+      <p id="monthlyHint" class="row-meta hidden" style="margin-top: 0.65rem;">
+        提示：新增或編輯任何收支項目時勾選「每月固定」，就會自動計入每個月的可用餘額。
+      </p>
+    </section>
+
     <!-- Main Dual-Pane (7.6" unfolded) / Single-Column (5.4" folded) -->
     <main class="duo-grid">
       <!-- LEFT: Banks -->
@@ -164,6 +200,7 @@
         <div class="filter-bar">
           <div class="tablist" role="tablist" aria-label="篩選收支狀態">
             <button type="button" role="tab" data-filter="upcoming" aria-selected="true" class="filter-tab">待處理 (<span id="countUpcomingTab">0</span>)</button>
+            <button type="button" role="tab" data-filter="recurring" aria-selected="false" class="filter-tab">每月固定 (<span id="countRecurringTab">0</span>)</button>
             <button type="button" role="tab" data-filter="paid" aria-selected="false" class="filter-tab">已完成 (<span id="countPaidTab">0</span>)</button>
             <button type="button" role="tab" data-filter="all" aria-selected="false" class="filter-tab">全部</button>
           </div>
@@ -429,6 +466,6 @@
     </div>
   </dialog>
 
-  <script src="./app.js?v=4" defer></script>
+  <script src="./app.js?v=5" defer></script>
 </body>
 </html>

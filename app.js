@@ -285,10 +285,13 @@
     document.getElementById('clearDemoBtn').classList.toggle('hidden', !state.isDemo);
     document.getElementById('demoBanner').classList.toggle('hidden', !state.isDemo);
 
+    renderMonthlySummary();
     renderBanks();
     renderCategoryBreakdown(upcomingExpenses, totalUpcoming);
 
+    const recurringCount = state.expenses.filter((e) => Boolean(e.recurring)).length;
     document.getElementById('countUpcomingTab').textContent = String(pendingItems.length);
+    document.getElementById('countRecurringTab').textContent = String(recurringCount);
     document.getElementById('countPaidTab').textContent = String(completedItems.length);
 
     document.querySelectorAll('.filter-tab').forEach((btn) => {
@@ -296,6 +299,64 @@
     });
 
     renderExpenses();
+  }
+
+  function renderMonthlySummary() {
+    const recurringAll = state.expenses.filter((e) => Boolean(e.recurring));
+    const recurringIncomes = recurringAll.filter((e) => isIncomeItem(e));
+    const recurringExpenses = recurringAll.filter((e) => !isIncomeItem(e));
+
+    const monthlyIncome = recurringIncomes.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const monthlyExpense = recurringExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const monthlyAvailable = monthlyIncome - monthlyExpense;
+    const dailyAvg = monthlyAvailable > 0 ? monthlyAvailable / 30 : 0;
+
+    document.getElementById('monthlyIncomeDisplay').textContent = `+${fmtHKD(monthlyIncome)}`;
+    document.getElementById('monthlyIncomeCountLabel').textContent = `${recurringIncomes.length} 筆固定收入`;
+    document.getElementById('monthlyExpenseDisplay').textContent = `-${fmtHKD(monthlyExpense)}`;
+    document.getElementById('monthlyExpenseCountLabel').textContent = `${recurringExpenses.length} 筆固定支出`;
+
+    const availEl = document.getElementById('monthlyAvailableDisplay');
+    availEl.textContent = fmtHKD(monthlyAvailable);
+    if (monthlyAvailable < 0) {
+      availEl.style.color = 'var(--error)';
+    } else if (monthlyAvailable > 0) {
+      availEl.style.color = 'var(--success)';
+    } else {
+      availEl.style.color = 'var(--fg)';
+    }
+
+    const dailyEl = document.getElementById('monthlyDailyLabel');
+    if (monthlyAvailable < 0) {
+      dailyEl.textContent = `每月透支 ${fmtHKD(Math.abs(monthlyAvailable))}`;
+      dailyEl.style.color = 'var(--error)';
+    } else {
+      dailyEl.textContent = `平均每日可用 ${fmtHKD(dailyAvg)}（以 30 天計）`;
+      dailyEl.style.color = 'var(--muted)';
+    }
+
+    const badge = document.getElementById('monthlyBadge');
+    const hint = document.getElementById('monthlyHint');
+    badge.className = 'pill';
+
+    if (recurringAll.length === 0) {
+      badge.classList.add('pill-muted');
+      badge.textContent = '未設定每月項目';
+      hint.classList.remove('hidden');
+    } else {
+      hint.classList.add('hidden');
+      if (monthlyAvailable < 0) {
+        badge.classList.add('pill-error');
+        badge.textContent = '⚠ 每月入不敷出';
+      } else if (monthlyIncome > 0) {
+        const keepPct = Math.round((monthlyAvailable / monthlyIncome) * 100);
+        badge.classList.add(keepPct >= 20 ? 'pill-success' : 'pill-warning');
+        badge.textContent = `每月可留 ${keepPct}%`;
+      } else {
+        badge.classList.add('pill-warning');
+        badge.textContent = '尚未設定每月收入';
+      }
+    }
   }
 
   function renderBanks() {
@@ -435,6 +496,7 @@
     let items = [...state.expenses];
     if (state.filter === 'upcoming') items = items.filter((e) => !e.paid);
     else if (state.filter === 'paid') items = items.filter((e) => e.paid);
+    else if (state.filter === 'recurring') items = items.filter((e) => Boolean(e.recurring));
 
     items.sort((a, b) => {
       if (a.paid !== b.paid) return a.paid ? 1 : -1;
@@ -448,6 +510,9 @@
       if (state.filter === 'paid') {
         titleEl.textContent = '還沒有已完成紀錄';
         descEl.textContent = '勾選「已付款／已入帳」或透過 Apple Wallet 捷徑入帳後，會顯示在這裡。';
+      } else if (state.filter === 'recurring') {
+        titleEl.textContent = '還沒有每月固定項目';
+        descEl.textContent = '點上方「＋ 每月收入」或「＋ 每月支出」加入出糧、房租或訂閱，系統就會自動算出每月可用額。';
       } else {
         titleEl.textContent = '目前沒有待處理收支';
         descEl.textContent = '把接下來的出糧、收款、房租、卡數或聚餐預算加進來，馬上知道還剩多少可用餘額。';
@@ -731,7 +796,7 @@
     });
   }
 
-  function openExpenseModal(exp = null, defaultKind = 'expense') {
+  function openExpenseModal(exp = null, defaultKind = 'expense', defaultRecurring = false) {
     const idEl = document.getElementById('expenseId');
     const nameEl = document.getElementById('expenseTitle');
     const amtEl = document.getElementById('expenseAmount');
@@ -757,7 +822,7 @@
       nameEl.value = '';
       amtEl.value = '';
       dateEl.value = todayISO();
-      recEl.checked = false;
+      recEl.checked = Boolean(defaultRecurring);
       delBtn.classList.add('hidden');
       syncTransactionModalKind(defaultKind);
     }
@@ -1080,9 +1145,12 @@
   document.getElementById('quickAddExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense'));
   document.getElementById('emptyAddExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense'));
 
-  document.getElementById('addIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
-  document.getElementById('quickAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
-  document.getElementById('emptyAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income'));
+  document.getElementById('addIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income', false));
+  document.getElementById('quickAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income', false));
+  document.getElementById('emptyAddIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income', false));
+
+  document.getElementById('addMonthlyIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income', true));
+  document.getElementById('addMonthlyExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense', true));
 
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());

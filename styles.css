@@ -448,9 +448,27 @@ input:user-invalid, select:user-invalid {
   gap: 1rem;
 }
 
+/* Monthly Recurring Cashflow Grid */
+.monthly-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.metric-box-highlight {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg));
+}
+
 @container shell (inline-size >= 360px) {
   .metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monthly-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monthly-metrics .metric-box-highlight {
+    grid-column: 1 / -1;
   }
 }
 
@@ -460,6 +478,12 @@ input:user-invalid, select:user-invalid {
   }
   .metrics-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .monthly-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .monthly-metrics .metric-box-highlight {
+    grid-column: auto;
   }
   .duo-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
@@ -683,6 +707,7 @@ input:user-invalid, select:user-invalid {
 
 .tablist {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 0.2rem;
   border-radius: var(--radius-md);
   background: var(--surface-subtle);
