@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=12">
+  <link rel="stylesheet" href="./styles.css?v=13">
 </head>
 <body>
   <div class="app-shell">
@@ -563,7 +563,10 @@
           <button type="button" data-quick-amt="500" class="btn btn-surface quick-amt-chip">+$500</button>
           <button type="button" data-quick-amt="1000" class="btn btn-surface quick-amt-chip">+$1,000</button>
           <button type="button" data-quick-amt="5000" class="btn btn-surface quick-amt-chip">+$5,000</button>
+          <button type="button" id="transferAllChip" class="btn btn-surface quick-amt-chip">全部轉出</button>
         </div>
+
+        <p id="transferBalancePreview" class="row-meta tabular-nums hidden"></p>
 
         <div class="field">
           <label for="transferNote" class="field-label">備註（選填）</label>
@@ -577,7 +580,7 @@
 
         <label id="transferImmediateRow" class="check-row">
           <input type="checkbox" id="transferImmediate" name="immediate" class="checkbox-input" checked>
-          <span>立即轉帳（馬上扣減轉出帳戶並加至轉入帳戶）</span>
+          <span>立即轉帳（需轉出帳戶有足夠餘額，即時更新兩邊帳戶）</span>
         </label>
       </div>
 
@@ -591,6 +594,6 @@
     </form>
   </dialog>
 
-  <script src="./app.js?v=12" defer></script>
+  <script src="./app.js?v=13" defer></script>
 </body>
 </html>

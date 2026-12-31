@@ -281,13 +281,7 @@
           : e;
 
         if (isTransferItem(e)) {
-          transfers.push(projected);
-          if (e.fromBankId && bankDeltaOut[e.fromBankId] !== undefined) {
-            bankDeltaOut[e.fromBankId] = Math.round((bankDeltaOut[e.fromBankId] + amt) * 100) / 100;
-          }
-          if (e.toBankId && bankDeltaIn[e.toBankId] !== undefined) {
-            bankDeltaIn[e.toBankId] = Math.round((bankDeltaIn[e.toBankId] + amt) * 100) / 100;
-          }
+          transfers.push({ ...projected });
         } else if (isIncomeItem(e)) {
           incomes.push(projected);
           const targetId = (e.bankId && bankDeltaIn[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
@@ -299,6 +293,34 @@
           const targetId = (e.bankId && bankDeltaOut[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
           if (targetId && bankDeltaOut[targetId] !== undefined) {
             bankDeltaOut[targetId] = Math.round((bankDeltaOut[targetId] + amt) * 100) / 100;
+          }
+        }
+      });
+
+      // Evaluate transfers against each source bank's available balance (start + income - expense)
+      const bankAvail = {};
+      state.banks.forEach((b) => {
+        bankAvail[b.id] = Math.round((bankRunning[b.id] + bankDeltaIn[b.id] - bankDeltaOut[b.id]) * 100) / 100;
+      });
+
+      let insufficientTransferCount = 0;
+      transfers.forEach((tr) => {
+        const amt = Number(tr.amount) || 0;
+        const fromId = tr.fromBankId;
+        const toId = tr.toBankId;
+        const avail = fromId && bankAvail[fromId] !== undefined ? bankAvail[fromId] : 0;
+
+        if (!fromId || bankAvail[fromId] === undefined || avail < amt) {
+          tr._insufficientFunds = true;
+          tr._availableAmount = Math.max(0, avail);
+          tr._shortfall = Math.round((amt - Math.max(0, avail)) * 100) / 100;
+          insufficientTransferCount += 1;
+        } else {
+          bankAvail[fromId] = Math.round((bankAvail[fromId] - amt) * 100) / 100;
+          bankDeltaOut[fromId] = Math.round((bankDeltaOut[fromId] + amt) * 100) / 100;
+          if (toId && bankDeltaIn[toId] !== undefined) {
+            bankAvail[toId] = Math.round((bankAvail[toId] + amt) * 100) / 100;
+            bankDeltaIn[toId] = Math.round((bankDeltaIn[toId] + amt) * 100) / 100;
           }
         }
       });
@@ -326,6 +348,7 @@
         incomes,
         expenses,
         transfers,
+        insufficientTransferCount,
         allItems: [...incomes, ...expenses, ...transfers],
         bankSnapshots,
         endBalance
@@ -719,10 +742,21 @@
         left.appendChild(pill);
       }
 
+      if (item._insufficientFunds) {
+        const warnPill = document.createElement('span');
+        warnPill.className = 'pill pill-error';
+        warnPill.textContent = '⚠ 餘額不足未轉出';
+        left.appendChild(warnPill);
+      }
+
       const meta = document.createElement('span');
       meta.className = 'breakdown-row-meta';
       if (kindLabel === 'transfer') {
-        meta.textContent = `${bankNameById(item.fromBankId)} → ${bankNameById(item.toBankId)} · ${item.dueDate || ''}`;
+        const baseMeta = `${bankNameById(item.fromBankId)} → ${bankNameById(item.toBankId)} · ${item.dueDate || ''}`;
+        meta.textContent = item._insufficientFunds
+          ? `${baseMeta}（轉出帳戶可用僅 ${fmtHKD(item._availableAmount)}，短缺 ${fmtHKD(item._shortfall)}）`
+          : baseMeta;
+        if (item._insufficientFunds) meta.style.color = 'var(--error)';
       } else {
         const acct = item.bankId ? bankNameById(item.bankId) : (state.banks[0]?.name || '主帳戶');
         meta.textContent = `${item.category || ''} · ${acct} · ${item.dueDate || ''}`;
@@ -731,7 +765,7 @@
 
       const amt = document.createElement('strong');
       amt.className = 'tabular-nums';
-      amt.style.color = colorVar;
+      amt.style.color = item._insufficientFunds ? 'var(--error)' : colorVar;
       amt.style.whiteSpace = 'nowrap';
       amt.textContent = `${sign}${fmtHKD(item.amount)}`;
 
@@ -772,6 +806,13 @@
       tagPill.textContent = f.offset === 0 ? '現在' : (f.offset === 1 ? '下月' : '將來');
 
       titleWrap.append(chev, titleSpan, tagPill);
+
+      if (f.insufficientTransferCount > 0) {
+        const warnMonth = document.createElement('span');
+        warnMonth.className = 'pill pill-error';
+        warnMonth.textContent = '⚠ 轉帳餘額不足';
+        titleWrap.appendChild(warnMonth);
+      }
 
       const nums = document.createElement('div');
       nums.className = 'breakdown-nums tabular-nums';
@@ -1335,9 +1376,16 @@
       const fromBank = state.banks.find((b) => b.id === exp.fromBankId);
       const toBank = state.banks.find((b) => b.id === exp.toBankId);
       if (exp.paid) {
-        if (fromBank) fromBank.balance = Math.round(((Number(fromBank.balance) || 0) - exp.amount) * 100) / 100;
+        const fromBal = fromBank ? (Number(fromBank.balance) || 0) : 0;
+        if (!fromBank || fromBal < exp.amount) {
+          exp.paid = false;
+          render();
+          showToast(`無法轉帳：「${fromBank ? fromBank.name : '轉出帳戶'}」目前餘額只有 ${fmtHKD(fromBal)}，不足以轉出 ${fmtHKD(exp.amount)}`, false);
+          return;
+        }
+        fromBank.balance = Math.round((fromBal - exp.amount) * 100) / 100;
         if (toBank) toBank.balance = Math.round(((Number(toBank.balance) || 0) + exp.amount) * 100) / 100;
-        showToast(`已完成轉帳：${fromBank ? fromBank.name : '轉出'} → ${toBank ? toBank.name : '轉入'} ${fmtHKD(exp.amount)}`, true);
+        showToast(`已完成轉帳：${fromBank.name} → ${toBank ? toBank.name : '轉入'} ${fmtHKD(exp.amount)}`, true);
       } else {
         if (fromBank) fromBank.balance = Math.round(((Number(fromBank.balance) || 0) + exp.amount) * 100) / 100;
         if (toBank) toBank.balance = Math.round(((Number(toBank.balance) || 0) - exp.amount) * 100) / 100;
@@ -1905,6 +1953,45 @@
     });
   }
 
+  function updateTransferBalancePreview() {
+    const previewEl = document.getElementById('transferBalancePreview');
+    const fromId = document.getElementById('transferFromBank').value;
+    const toId = document.getElementById('transferToBank').value;
+    const amount = parseAmount(document.getElementById('transferAmount').value);
+    const immediate = document.getElementById('transferImmediate').checked;
+    const isEdit = Boolean(document.getElementById('transferId').value.trim());
+
+    const fromBank = state.banks.find((b) => b.id === fromId);
+    const toBank = state.banks.find((b) => b.id === toId);
+    if (!fromBank || !toBank) {
+      previewEl.classList.add('hidden');
+      return;
+    }
+
+    const fromBal = Number(fromBank.balance) || 0;
+    const toBal = Number(toBank.balance) || 0;
+    previewEl.classList.remove('hidden');
+
+    if (Number.isNaN(amount) || amount <= 0) {
+      previewEl.textContent = `轉出帳戶「${fromBank.name}」目前可用餘額：${fmtHKD(fromBal)}`;
+      previewEl.style.color = fromBal <= 0 ? 'var(--error)' : 'var(--muted)';
+      return;
+    }
+
+    if (fromBal < amount) {
+      const short = Math.round((amount - Math.max(0, fromBal)) * 100) / 100;
+      previewEl.textContent = (!isEdit && immediate)
+        ? `⚠ 餘額不足：「${fromBank.name}」只有 ${fmtHKD(fromBal)}（短缺 ${fmtHKD(short)}），無法立即轉出`
+        : `⚠ 注意：「${fromBank.name}」目前只有 ${fmtHKD(fromBal)}（排程將於有錢後才可轉出）`;
+      previewEl.style.color = 'var(--error)';
+    } else {
+      const afterFrom = Math.round((fromBal - amount) * 100) / 100;
+      const afterTo = Math.round((toBal + amount) * 100) / 100;
+      previewEl.textContent = `預覽：${fromBank.name} ${fmtHKD(fromBal)} → ${fmtHKD(afterFrom)} ｜ ${toBank.name} ${fmtHKD(toBal)} → ${fmtHKD(afterTo)}`;
+      previewEl.style.color = 'var(--success)';
+    }
+  }
+
   function openTransferModal(tr = null, defaultRecurring = false) {
     if (state.banks.length < 2) {
       showToast('請先建立至少 2 個銀行或錢包帳戶再進行內部轉帳', false);
@@ -1939,7 +2026,10 @@
     } else {
       titleEl.textContent = defaultRecurring ? '新增每月固定轉帳' : '內部轉帳';
       idEl.value = '';
-      populateTransferSelects(state.banks[0].id, state.banks[1].id);
+      // Prefer picking a funded account as default source
+      const fundedFrom = state.banks.find((b) => (Number(b.balance) || 0) > 0) || state.banks[0];
+      const defaultTo = state.banks.find((b) => b.id !== fundedFrom.id) || state.banks[1];
+      populateTransferSelects(fundedFrom.id, defaultTo.id);
       amtEl.value = '';
       dateEl.value = todayISO();
       noteEl.value = '';
@@ -1950,13 +2040,28 @@
       subBtn.textContent = defaultRecurring ? '儲存每月轉帳' : '確認轉帳';
     }
 
+    updateTransferBalancePreview();
     transferDialog.showModal();
     amtEl.focus();
   }
 
-  document.getElementById('transferToBank').addEventListener('change', () => clearFieldError('transferToBank', 'transferBankErr'));
-  document.getElementById('transferFromBank').addEventListener('change', () => clearFieldError('transferToBank', 'transferBankErr'));
-  document.getElementById('transferAmount').addEventListener('input', () => clearFieldError('transferAmount', 'transferAmountErr'));
+  document.getElementById('transferToBank').addEventListener('change', () => {
+    clearFieldError('transferToBank', 'transferBankErr');
+    updateTransferBalancePreview();
+  });
+  document.getElementById('transferFromBank').addEventListener('change', () => {
+    clearFieldError('transferToBank', 'transferBankErr');
+    clearFieldError('transferAmount', 'transferAmountErr');
+    updateTransferBalancePreview();
+  });
+  document.getElementById('transferAmount').addEventListener('input', () => {
+    clearFieldError('transferAmount', 'transferAmountErr');
+    updateTransferBalancePreview();
+  });
+  document.getElementById('transferImmediate').addEventListener('change', () => {
+    clearFieldError('transferAmount', 'transferAmountErr');
+    updateTransferBalancePreview();
+  });
 
   document.getElementById('swapTransferBanksBtn').addEventListener('click', () => {
     const fromSel = document.getElementById('transferFromBank');
@@ -1965,15 +2070,33 @@
     fromSel.value = toSel.value;
     toSel.value = prevFrom;
     clearFieldError('transferToBank', 'transferBankErr');
+    clearFieldError('transferAmount', 'transferAmountErr');
+    updateTransferBalancePreview();
   });
 
-  document.querySelectorAll('.quick-amt-chip').forEach((chip) => {
+  document.querySelectorAll('.quick-amt-chip[data-quick-amt]').forEach((chip) => {
     chip.addEventListener('click', () => {
       const amtInput = document.getElementById('transferAmount');
       amtInput.value = chip.dataset.quickAmt;
       clearFieldError('transferAmount', 'transferAmountErr');
+      updateTransferBalancePreview();
       amtInput.focus();
     });
+  });
+
+  document.getElementById('transferAllChip').addEventListener('click', () => {
+    const fromId = document.getElementById('transferFromBank').value;
+    const fromBank = state.banks.find((b) => b.id === fromId);
+    const bal = fromBank ? (Number(fromBank.balance) || 0) : 0;
+    if (bal <= 0) {
+      showToast(`「${fromBank ? fromBank.name : '此帳戶'}」目前沒有可用餘額可轉出`, false);
+      return;
+    }
+    const amtInput = document.getElementById('transferAmount');
+    amtInput.value = String(bal);
+    clearFieldError('transferAmount', 'transferAmountErr');
+    updateTransferBalancePreview();
+    amtInput.focus();
   });
 
   document.getElementById('transferForm').addEventListener('submit', (e) => {
@@ -1987,6 +2110,9 @@
     const recurring = document.getElementById('transferRecurring').checked;
     const immediate = document.getElementById('transferImmediate').checked;
 
+    const fromBank = state.banks.find((b) => b.id === fromBankId);
+    const toBank = state.banks.find((b) => b.id === toBankId);
+
     let firstInvalid = null;
     if (!fromBankId || !toBankId || fromBankId === toBankId) {
       setFieldError('transferToBank', 'transferBankErr', '轉出與轉入帳戶不能相同');
@@ -1995,14 +2121,22 @@
     if (Number.isNaN(amount) || amount <= 0) {
       setFieldError('transferAmount', 'transferAmountErr', '請輸入大於 0 的轉帳金額');
       firstInvalid = firstInvalid || document.getElementById('transferAmount');
+    } else if (!id && immediate) {
+      const fromBal = fromBank ? (Number(fromBank.balance) || 0) : 0;
+      if (fromBal < amount) {
+        setFieldError(
+          'transferAmount',
+          'transferAmountErr',
+          `「${fromBank ? fromBank.name : '轉出帳戶'}」目前餘額只有 ${fmtHKD(fromBal)}，不足以立即轉出 ${fmtHKD(amount)}（若待有錢再轉，請取消勾選「立即轉帳」）。`
+        );
+        firstInvalid = firstInvalid || document.getElementById('transferAmount');
+      }
     }
     if (firstInvalid) {
       firstInvalid.focus();
       return;
     }
 
-    const fromBank = state.banks.find((b) => b.id === fromBankId);
-    const toBank = state.banks.find((b) => b.id === toBankId);
     const title = rawNote || `${fromBank ? fromBank.name : '銀行'} → ${toBank ? toBank.name : '錢包'}`;
 
     snapshotForUndo();
