@@ -58,6 +58,9 @@
   let state = loadState();
   let undoSnapshot = null;
   let toastTimer = null;
+  let lastForecasts = [];
+  const openBreakdownMonths = new Set();
+  let breakdownInitialized = false;
 
   function loadState() {
     try {
@@ -679,7 +682,244 @@
       btn.setAttribute('aria-selected', String(btn.dataset.filter === state.filter));
     });
 
+    lastForecasts = forecasts;
     renderExpenses(activeForecast, isAllView);
+    renderMonthlyBreakdown(forecasts, current);
+  }
+
+  function renderMonthlyBreakdown(forecasts, current) {
+    const container = document.getElementById('monthlyBreakdownList');
+    container.innerHTML = '';
+
+    if (!breakdownInitialized && forecasts.length > 0) {
+      openBreakdownMonths.add(state.selectedMonth === 'all' ? forecasts[0].key : state.selectedMonth);
+      breakdownInitialized = true;
+    }
+
+    const bankNameById = (id) => {
+      const b = state.banks.find((x) => x.id === id);
+      return b ? b.name : '未指定帳戶';
+    };
+
+    const makeBreakdownItemRow = (item, kindLabel, sign, colorVar) => {
+      const li = document.createElement('li');
+      li.className = 'breakdown-row';
+
+      const left = document.createElement('div');
+      left.className = 'breakdown-row-left';
+
+      const name = document.createElement('span');
+      name.textContent = item.title;
+      left.appendChild(name);
+
+      if (item.recurring) {
+        const pill = document.createElement('span');
+        pill.className = 'pill pill-primary';
+        pill.textContent = '每月';
+        left.appendChild(pill);
+      }
+
+      const meta = document.createElement('span');
+      meta.className = 'breakdown-row-meta';
+      if (kindLabel === 'transfer') {
+        meta.textContent = `${bankNameById(item.fromBankId)} → ${bankNameById(item.toBankId)} · ${item.dueDate || ''}`;
+      } else {
+        const acct = item.bankId ? bankNameById(item.bankId) : (state.banks[0]?.name || '主帳戶');
+        meta.textContent = `${item.category || ''} · ${acct} · ${item.dueDate || ''}`;
+      }
+      left.appendChild(meta);
+
+      const amt = document.createElement('strong');
+      amt.className = 'tabular-nums';
+      amt.style.color = colorVar;
+      amt.style.whiteSpace = 'nowrap';
+      amt.textContent = `${sign}${fmtHKD(item.amount)}`;
+
+      li.append(left, amt);
+      return li;
+    };
+
+    forecasts.forEach((f) => {
+      const details = document.createElement('details');
+      details.className = `breakdown-month${state.selectedMonth === f.key ? ' is-selected' : ''}`;
+      details.dataset.monthKey = f.key;
+      if (openBreakdownMonths.has(f.key)) {
+        details.open = true;
+      }
+
+      details.addEventListener('toggle', () => {
+        if (details.open) openBreakdownMonths.add(f.key);
+        else openBreakdownMonths.delete(f.key);
+        updateToggleAllBreakdownLabel();
+      });
+
+      const summary = document.createElement('summary');
+      summary.className = 'breakdown-summary';
+
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'breakdown-title-wrap';
+
+      const chev = document.createElement('span');
+      chev.className = 'breakdown-chevron';
+      chev.setAttribute('aria-hidden', 'true');
+      chev.textContent = '▶';
+
+      const titleSpan = document.createElement('strong');
+      titleSpan.textContent = `${f.year}年${f.month}月`;
+
+      const tagPill = document.createElement('span');
+      tagPill.className = `pill ${f.offset === 0 ? 'pill-primary' : 'pill-muted'}`;
+      tagPill.textContent = f.offset === 0 ? '現在' : (f.offset === 1 ? '下月' : '將來');
+
+      titleWrap.append(chev, titleSpan, tagPill);
+
+      const nums = document.createElement('div');
+      nums.className = 'breakdown-nums tabular-nums';
+
+      const makeCell = (label, value, color = '') => {
+        const cell = document.createElement('div');
+        cell.className = 'breakdown-num-cell';
+        const l = document.createElement('span');
+        l.className = 'breakdown-num-label';
+        l.textContent = label;
+        const v = document.createElement('strong');
+        v.textContent = value;
+        if (color) v.style.color = color;
+        cell.append(l, v);
+        return cell;
+      };
+
+      nums.append(
+        makeCell('期初', fmtHKD(f.startBalance)),
+        makeCell('收入', `+${fmtHKD(f.incomeSum)}`, 'var(--success)'),
+        makeCell('支出', `-${fmtHKD(f.expenseSum)}`, 'var(--warning)'),
+        makeCell('期末結餘', fmtHKD(f.endBalance), f.endBalance < 0 ? 'var(--error)' : 'var(--fg)')
+      );
+
+      summary.append(titleWrap, nums);
+      details.appendChild(summary);
+
+      // Expandable Audit Body
+      const body = document.createElement('div');
+      body.className = 'breakdown-body';
+
+      // 1. Exact Formula Check
+      const formula = document.createElement('div');
+      formula.className = 'breakdown-formula tabular-nums';
+      formula.innerHTML = `
+        <span><strong>對帳算式：</strong></span>
+        <span>期初 ${fmtHKD(f.startBalance)}</span>
+        <span style="color: var(--success);">＋ 收入 ${fmtHKD(f.incomeSum)}</span>
+        <span style="color: var(--warning);">− 支出 ${fmtHKD(f.expenseSum)}</span>
+        <span>＝ <strong style="color: ${f.endBalance < 0 ? 'var(--error)' : 'var(--fg)'};">${fmtHKD(f.endBalance)}</strong></span>
+      `;
+      body.appendChild(formula);
+
+      // 2. Income Breakdown
+      const incGroup = document.createElement('div');
+      incGroup.className = 'breakdown-group';
+      const incHead = document.createElement('div');
+      incHead.className = 'breakdown-group-head';
+      incHead.innerHTML = `<span>收入明細（${f.incomes.length} 筆）</span><span class="tabular-nums" style="color: var(--success);">+${fmtHKD(f.incomeSum)}</span>`;
+      incGroup.appendChild(incHead);
+      if (f.incomes.length > 0) {
+        const ul = document.createElement('ul');
+        ul.className = 'breakdown-rows';
+        f.incomes.forEach((item) => ul.appendChild(makeBreakdownItemRow(item, 'income', '+', 'var(--success)')));
+        incGroup.appendChild(ul);
+      } else {
+        const p = document.createElement('p');
+        p.className = 'breakdown-row-meta';
+        p.textContent = '本月無排定或固定收入';
+        incGroup.appendChild(p);
+      }
+      body.appendChild(incGroup);
+
+      // 3. Expense Breakdown
+      const expGroup = document.createElement('div');
+      expGroup.className = 'breakdown-group';
+      const expHead = document.createElement('div');
+      expHead.className = 'breakdown-group-head';
+      expHead.innerHTML = `<span>支出明細（${f.expenses.length} 筆）</span><span class="tabular-nums" style="color: var(--warning);">-${fmtHKD(f.expenseSum)}</span>`;
+      expGroup.appendChild(expHead);
+      if (f.expenses.length > 0) {
+        const ul = document.createElement('ul');
+        ul.className = 'breakdown-rows';
+        f.expenses.forEach((item) => ul.appendChild(makeBreakdownItemRow(item, 'expense', '-', 'var(--fg)')));
+        expGroup.appendChild(ul);
+      } else {
+        const p = document.createElement('p');
+        p.className = 'breakdown-row-meta';
+        p.textContent = '本月無排定或固定支出';
+        expGroup.appendChild(p);
+      }
+      body.appendChild(expGroup);
+
+      // 4. Internal Transfers Breakdown (if any)
+      if (f.transfers && f.transfers.length > 0) {
+        const trGroup = document.createElement('div');
+        trGroup.className = 'breakdown-group';
+        const trSum = f.transfers.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+        const trHead = document.createElement('div');
+        trHead.className = 'breakdown-group-head';
+        trHead.innerHTML = `<span>內部轉帳明細（${f.transfers.length} 筆・不影響總結餘）</span><span class="tabular-nums" style="color: var(--primary);">⇄ ${fmtHKD(trSum)}</span>`;
+        trGroup.appendChild(trHead);
+        const ul = document.createElement('ul');
+        ul.className = 'breakdown-rows';
+        f.transfers.forEach((item) => ul.appendChild(makeBreakdownItemRow(item, 'transfer', '⇄ ', 'var(--primary)')));
+        trGroup.appendChild(ul);
+        body.appendChild(trGroup);
+      }
+
+      // 5. Per-Bank Ending Reconciliation
+      if (state.banks.length > 0) {
+        const bankGroup = document.createElement('div');
+        bankGroup.className = 'breakdown-group';
+        const bankSum = state.banks.reduce((s, b) => s + (f.bankSnapshots[b.id]?.end || 0), 0);
+        const bankHead = document.createElement('div');
+        bankHead.className = 'breakdown-group-head';
+        bankHead.innerHTML = `<span>各銀行／錢包月底結餘對帳</span><span class="tabular-nums">加總 ${fmtHKD(bankSum)}</span>`;
+        bankGroup.appendChild(bankHead);
+
+        const grid = document.createElement('div');
+        grid.className = 'breakdown-bank-grid';
+        state.banks.forEach((b) => {
+          const snap = f.bankSnapshots[b.id] || { start: b.balance, deltaIn: 0, deltaOut: 0, end: b.balance };
+          const card = document.createElement('div');
+          card.className = 'breakdown-bank-card tabular-nums';
+
+          const top = document.createElement('div');
+          top.className = 'breakdown-bank-top';
+          const bn = document.createElement('span');
+          bn.textContent = b.name;
+          const be = document.createElement('span');
+          be.textContent = fmtHKD(snap.end);
+          if (snap.end < 0) be.style.color = 'var(--error)';
+          top.append(bn, be);
+
+          const sub = document.createElement('span');
+          sub.className = 'breakdown-row-meta';
+          sub.textContent = `期初 ${fmtHKD(snap.start)} ＋ ${fmtHKD(snap.deltaIn)} − ${fmtHKD(snap.deltaOut)}`;
+
+          card.append(top, sub);
+          grid.appendChild(card);
+        });
+        bankGroup.appendChild(grid);
+        body.appendChild(bankGroup);
+      }
+
+      details.appendChild(body);
+      container.appendChild(details);
+    });
+
+    updateToggleAllBreakdownLabel();
+  }
+
+  function updateToggleAllBreakdownLabel() {
+    const btn = document.getElementById('toggleAllBreakdownBtn');
+    const allDetails = document.querySelectorAll('#monthlyBreakdownList details');
+    const allOpen = allDetails.length > 0 && [...allDetails].every((d) => d.open);
+    btn.textContent = allOpen ? '全部收合' : '全部展開';
   }
 
   function renderMonthlySummary() {
@@ -1836,9 +2076,63 @@
     if (target) {
       state.selectedMonth = target;
       state.filter = 'month';
+      openBreakdownMonths.add(target);
       saveState();
       render();
     }
+  });
+
+  document.getElementById('jumpBreakdownBtn').addEventListener('click', () => {
+    const sec = document.getElementById('monthlyBreakdownSection');
+    if (state.selectedMonth && state.selectedMonth !== 'all') {
+      openBreakdownMonths.add(state.selectedMonth);
+      render();
+    }
+    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  document.getElementById('toggleAllBreakdownBtn').addEventListener('click', () => {
+    const allDetails = [...document.querySelectorAll('#monthlyBreakdownList details')];
+    const shouldOpen = !allDetails.every((d) => d.open);
+    allDetails.forEach((d) => {
+      d.open = shouldOpen;
+      if (shouldOpen) openBreakdownMonths.add(d.dataset.monthKey);
+      else openBreakdownMonths.delete(d.dataset.monthKey);
+    });
+    updateToggleAllBreakdownLabel();
+  });
+
+  document.getElementById('exportBreakdownCsvBtn').addEventListener('click', () => {
+    if (!lastForecasts.length) return;
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const bankName = (id) => state.banks.find((b) => b.id === id)?.name || '';
+    const rows = [
+      ['月份', '類型', '項目', '日期', '帳戶／流向', '是否每月固定', '金額 (HKD)', '期初結轉', '期末結餘']
+    ];
+
+    lastForecasts.forEach((f) => {
+      const mLabel = `${f.year}-${String(f.month).padStart(2, '0')}`;
+      rows.push([mLabel, '月度總結', `${f.year}年${f.month}月小計`, '', '', '', f.incomeSum - f.expenseSum, f.startBalance, f.endBalance]);
+      f.incomes.forEach((x) => {
+        rows.push([mLabel, '收入', x.title, x.dueDate || '', bankName(x.bankId), x.recurring ? '是' : '否', x.amount, '', '']);
+      });
+      f.expenses.forEach((x) => {
+        rows.push([mLabel, '支出', x.title, x.dueDate || '', bankName(x.bankId), x.recurring ? '是' : '否', -x.amount, '', '']);
+      });
+      (f.transfers || []).forEach((x) => {
+        rows.push([mLabel, '內部轉帳', x.title, x.dueDate || '', `${bankName(x.fromBankId)} -> ${bankName(x.toBankId)}`, x.recurring ? '是' : '否', x.amount, '', '']);
+      });
+    });
+
+    const csvContent = '\uFEFF' + rows.map((r) => r.map(esc).join(',')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `duo-balance-breakdown-${todayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('已匯出每月明細對帳表（CSV）', false);
   });
 
   document.getElementById('forceRefreshBtn').addEventListener('click', async () => {
