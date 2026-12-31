@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=5">
+  <link rel="stylesheet" href="./styles.css?v=6">
 </head>
 <body>
   <div class="app-shell">
@@ -72,10 +72,11 @@
       <div class="hero-top">
         <div>
           <div class="hero-label-row">
-            <h2 id="summary-heading" class="hero-label">計入即將收支後・預計可用餘額</h2>
+            <h2 id="summary-heading" class="hero-label">現在・預計可用結餘</h2>
             <span id="healthBadge" class="pill pill-success">✓ 餘額充裕</span>
           </div>
           <p id="netBalanceDisplay" class="hero-balance tabular-nums">HK$0</p>
+          <p id="selectedMonthNote" class="row-meta" style="margin-top: 0.3rem;"></p>
         </div>
 
         <div class="hero-cta-group">
@@ -85,9 +86,18 @@
         </div>
       </div>
 
+      <!-- Month-by-Month Forecast Selector (Now & Future Months) -->
+      <div class="month-strip-wrap">
+        <div class="progress-meta">
+          <span>按月份預估結餘（點選查看該月明細）</span>
+          <span id="monthRangeHint">現在 ＋ 未來月份</span>
+        </div>
+        <div id="monthForecastStrip" class="month-strip" role="tablist" aria-label="選擇預計可用結餘月份" tabindex="0"></div>
+      </div>
+
       <div class="progress-block">
         <div class="progress-meta">
-          <span>待付消費佔總資金（銀行＋即將收入）比例</span>
+          <span id="usageRatioTitle">本月待付消費佔總資金比例</span>
           <strong id="usageRatioLabel" class="tabular-nums">0%</strong>
         </div>
         <div class="progress-track" role="progressbar" id="usageProgressBar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="已預留消費佔比">
@@ -97,22 +107,22 @@
 
       <div class="metrics-grid">
         <div class="metric-box">
-          <span class="metric-title">銀行與錢包總額</span>
+          <span id="metricStartTitle" class="metric-title">銀行與錢包總額</span>
           <span id="totalBankDisplay" class="metric-value tabular-nums">HK$0</span>
           <span id="bankCountLabel" class="metric-sub">0 個帳戶</span>
         </div>
         <div class="metric-box">
-          <span class="metric-title">即將收入（待入帳）</span>
+          <span id="metricIncomeTitle" class="metric-title">本月待入收入</span>
           <span id="totalIncomeDisplay" class="metric-value tabular-nums" style="color: var(--success);">+HK$0</span>
           <span id="incomeCountLabel" class="metric-sub">0 筆待入帳</span>
         </div>
         <div class="metric-box">
-          <span class="metric-title">即將消費（待付）</span>
+          <span id="metricExpenseTitle" class="metric-title">本月待付消費</span>
           <span id="totalUpcomingDisplay" class="metric-value tabular-nums" style="color: var(--warning);">-HK$0</span>
           <span id="upcomingCountLabel" class="metric-sub">0 筆待付</span>
         </div>
         <div class="metric-box">
-          <span class="metric-title">本月每日安全可用</span>
+          <span id="metricDailyTitle" class="metric-title">本月每日安全可用</span>
           <span id="dailySafeDisplay" class="metric-value tabular-nums" style="color: var(--primary);">HK$0</span>
           <span id="daysLeftLabel" class="metric-sub">依本月剩餘天數計算</span>
         </div>
@@ -466,6 +476,6 @@
     </div>
   </dialog>
 
-  <script src="./app.js?v=5" defer></script>
+  <script src="./app.js?v=6" defer></script>
 </body>
 </html>

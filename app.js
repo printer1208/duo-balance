@@ -152,6 +152,97 @@
     return Math.max(1, lastDay - now.getDate() + 1);
   }
 
+  function getYearMonthParts(offset = 0) {
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const ym = `${year}-${String(month).padStart(2, '0')}`;
+    const daysInMonth = new Date(year, month, 0).getDate();
+    return { year, month, ym, daysInMonth, offset };
+  }
+
+  function monthsBetween(ymA, ymB) {
+    const [y1, m1] = ymA.split('-').map(Number);
+    const [y2, m2] = ymB.split('-').map(Number);
+    return (y2 - y1) * 12 + (m2 - m1);
+  }
+
+  function formatMonthPillTag(m, currentYear) {
+    if (m.offset === 0) return `現在・${m.month}月`;
+    const ymLabel = m.year === currentYear ? `${m.month}月` : `${m.year}/${m.month}月`;
+    if (m.offset === 1) return `下月・${ymLabel}`;
+    return `將來・${ymLabel}`;
+  }
+
+  function formatMonthHeading(m) {
+    if (m.offset === 0) return `現在（${m.year}年${m.month}月）・預計可用結餘`;
+    if (m.offset === 1) return `下月（${m.year}年${m.month}月）・預計可用結餘`;
+    return `將來（${m.year}年${m.month}月）・預計可用結餘`;
+  }
+
+  function buildMonthlyForecast(totalBank) {
+    const current = getYearMonthParts(0);
+    let maxOffset = 5; // Now + next 5 months by default
+    state.expenses.forEach((e) => {
+      if (!e.paid && e.dueDate && e.dueDate.length >= 7) {
+        const diff = monthsBetween(current.ym, e.dueDate.slice(0, 7));
+        if (diff > maxOffset && diff <= 11) {
+          maxOffset = diff;
+        }
+      }
+    });
+
+    const forecasts = [];
+    let runningStart = Math.round(totalBank * 100) / 100;
+
+    for (let offset = 0; offset <= maxOffset; offset += 1) {
+      const m = getYearMonthParts(offset);
+      const incomes = [];
+      const expenses = [];
+
+      state.expenses.forEach((e) => {
+        const itemYM = (e.dueDate && e.dueDate.length >= 7) ? e.dueDate.slice(0, 7) : current.ym;
+        let include = false;
+
+        if (!e.recurring) {
+          if (!e.paid) {
+            if (offset === 0) include = itemYM <= current.ym;
+            else include = itemYM === m.ym;
+          }
+        } else if (offset === 0) {
+          include = !e.paid && itemYM <= current.ym;
+        } else if (m.ym >= itemYM) {
+          include = !(m.ym === itemYM && e.paid);
+        }
+
+        if (include) {
+          if (isIncomeItem(e)) incomes.push(e);
+          else expenses.push(e);
+        }
+      });
+
+      const incomeSum = Math.round(incomes.reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100) / 100;
+      const expenseSum = Math.round(expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100) / 100;
+      const endBalance = Math.round((runningStart + incomeSum - expenseSum) * 100) / 100;
+
+      forecasts.push({
+        key: m.ym,
+        ...m,
+        startBalance: runningStart,
+        incomeSum,
+        expenseSum,
+        incomes,
+        expenses,
+        endBalance
+      });
+
+      runningStart = endBalance;
+    }
+
+    return { current, forecasts };
+  }
+
   function formatShortDate(iso) {
     if (!iso) return '未設日期';
     const parts = iso.split('-');
@@ -199,6 +290,7 @@
     }
     state.expenses.unshift({
       id: uid('ap'),
+      kind: 'expense',
       title: cleanMerchant,
       amount: amt,
       dueDate: todayISO(),
@@ -234,36 +326,169 @@
     const totalBank = state.banks.reduce((sum, b) => sum + (Number(b.balance) || 0), 0);
     const pendingItems = state.expenses.filter((e) => !e.paid);
     const completedItems = state.expenses.filter((e) => e.paid);
-    const upcomingExpenses = pendingItems.filter((e) => !isIncomeItem(e));
-    const upcomingIncomes = pendingItems.filter((e) => isIncomeItem(e));
+    const allUpcomingExpenses = pendingItems.filter((e) => !isIncomeItem(e));
+    const allUpcomingIncomes = pendingItems.filter((e) => isIncomeItem(e));
 
-    const totalUpcoming = upcomingExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const totalIncome = upcomingIncomes.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-    const netBalance = totalBank + totalIncome - totalUpcoming;
-    const totalFunds = totalBank + totalIncome;
-    const daysLeft = daysRemainingInMonth();
-    const dailySafe = netBalance > 0 ? netBalance / daysLeft : 0;
+    const allExpenseSum = allUpcomingExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const allIncomeSum = allUpcomingIncomes.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const allNetBalance = Math.round((totalBank + allIncomeSum - allExpenseSum) * 100) / 100;
+
+    const { current, forecasts } = buildMonthlyForecast(totalBank);
+    const validKeys = new Set(forecasts.map((f) => f.key));
+    validKeys.add('all');
+    if (!state.selectedMonth || !validKeys.has(state.selectedMonth)) {
+      state.selectedMonth = current.ym;
+    }
+
+    // Render Month Forecast Strip
+    const strip = document.getElementById('monthForecastStrip');
+    strip.innerHTML = '';
+
+    forecasts.forEach((f) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.role = 'tab';
+      btn.className = 'month-pill';
+      btn.setAttribute('aria-selected', String(state.selectedMonth === f.key));
+
+      const tag = document.createElement('span');
+      tag.className = 'month-pill-tag';
+      tag.textContent = formatMonthPillTag(f, current.year);
+
+      const val = document.createElement('span');
+      val.className = `month-pill-val tabular-nums${f.endBalance < 0 ? ' is-negative' : ''}`;
+      val.textContent = fmtHKD(f.endBalance);
+
+      btn.append(tag, val);
+      btn.addEventListener('click', () => {
+        state.selectedMonth = f.key;
+        saveState();
+        render();
+      });
+      strip.appendChild(btn);
+    });
+
+    // Append "全部待處理" pill at the end
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.role = 'tab';
+    allBtn.className = 'month-pill';
+    allBtn.setAttribute('aria-selected', String(state.selectedMonth === 'all'));
+
+    const allTag = document.createElement('span');
+    allTag.className = 'month-pill-tag';
+    allTag.textContent = '全部待處理';
+
+    const allVal = document.createElement('span');
+    allVal.className = `month-pill-val tabular-nums${allNetBalance < 0 ? ' is-negative' : ''}`;
+    allVal.textContent = fmtHKD(allNetBalance);
+
+    allBtn.append(allTag, allVal);
+    allBtn.addEventListener('click', () => {
+      state.selectedMonth = 'all';
+      saveState();
+      render();
+    });
+    strip.appendChild(allBtn);
+
+    const lastForecast = forecasts[forecasts.length - 1];
+    const futureMonths = forecasts.slice(1);
+    const minFuture = futureMonths.reduce((min, item) => (!min || item.endBalance < min.endBalance ? item : min), null);
+    const rangeHintEl = document.getElementById('monthRangeHint');
+    if (minFuture && minFuture.endBalance < forecasts[0].endBalance) {
+      const mLabel = minFuture.year === current.year ? `${minFuture.month}月` : `${minFuture.year}/${minFuture.month}月`;
+      rangeHintEl.textContent = `未來最低：${mLabel} ${fmtHKD(minFuture.endBalance)}`;
+      rangeHintEl.style.color = minFuture.endBalance < 0 ? 'var(--error)' : 'var(--warning)';
+      rangeHintEl.style.fontWeight = '600';
+    } else {
+      rangeHintEl.textContent = `${current.month}月 → ${lastForecast.year === current.year ? `${lastForecast.month}月` : `${lastForecast.year}/${lastForecast.month}月`}`;
+      rangeHintEl.style.color = 'var(--muted)';
+      rangeHintEl.style.fontWeight = '400';
+    }
+
+    // Populate Hero Card from selected month (or 'all')
+    const isAllView = state.selectedMonth === 'all';
+    const activeForecast = isAllView ? null : forecasts.find((f) => f.key === state.selectedMonth);
+
+    const displayStart = isAllView ? totalBank : activeForecast.startBalance;
+    const displayIncome = isAllView ? allIncomeSum : activeForecast.incomeSum;
+    const displayExpense = isAllView ? allExpenseSum : activeForecast.expenseSum;
+    const displayIncomeCount = isAllView ? allUpcomingIncomes.length : activeForecast.incomes.length;
+    const displayExpenseCount = isAllView ? allUpcomingExpenses.length : activeForecast.expenses.length;
+    const netBalance = isAllView ? allNetBalance : activeForecast.endBalance;
+    const totalFunds = displayStart + displayIncome;
+
+    const daysBasis = (isAllView || activeForecast.offset === 0)
+      ? daysRemainingInMonth()
+      : activeForecast.daysInMonth;
+    const dailySafe = netBalance > 0 ? netBalance / daysBasis : 0;
+
+    document.getElementById('summary-heading').textContent = isAllView
+      ? '全部待處理・預計可用結餘'
+      : formatMonthHeading(activeForecast);
+
+    const noteEl = document.getElementById('selectedMonthNote');
+    if (isAllView) {
+      noteEl.textContent = '以目前銀行總額，一次扣除全部未完成收支計算。';
+    } else if (activeForecast.offset === 0) {
+      const count = activeForecast.incomes.length + activeForecast.expenses.length;
+      noteEl.textContent = count > 0
+        ? `本月尚有 ${count} 筆待處理收支（未來的月份項目已自動歸入相應月份）。`
+        : '本月目前沒有剩餘待處理收支，點選右方月份可看將來預估。';
+    } else {
+      const combined = [...activeForecast.incomes, ...activeForecast.expenses];
+      if (combined.length > 0) {
+        const previewNames = combined.slice(0, 3).map((x) => `${x.title}(${isIncomeItem(x) ? '+' : '-'}${fmtHKD(x.amount)})`).join('、');
+        const extra = combined.length > 3 ? ` 等共 ${combined.length} 筆` : '';
+        noteEl.textContent = `由上月結轉 ${fmtHKD(activeForecast.startBalance)}，計入：${previewNames}${extra}`;
+      } else {
+        noteEl.textContent = `由上月結轉 ${fmtHKD(activeForecast.startBalance)}，該月暫無排定或每月固定收支。`;
+      }
+    }
 
     const netEl = document.getElementById('netBalanceDisplay');
     netEl.textContent = fmtHKD(netBalance);
     netEl.style.color = netBalance < 0 ? 'var(--error)' : 'var(--fg)';
 
-    document.getElementById('totalBankDisplay').textContent = fmtHKD(totalBank);
-    document.getElementById('bankCountLabel').textContent = `${state.banks.length} 個帳戶`;
-    document.getElementById('totalIncomeDisplay').textContent = `+${fmtHKD(totalIncome)}`;
-    document.getElementById('incomeCountLabel').textContent = `${upcomingIncomes.length} 筆待入帳`;
-    document.getElementById('totalUpcomingDisplay').textContent = `-${fmtHKD(totalUpcoming)}`;
-    document.getElementById('upcomingCountLabel').textContent = `${upcomingExpenses.length} 筆待付`;
-    document.getElementById('dailySafeDisplay').textContent = fmtHKD(dailySafe);
-    document.getElementById('daysLeftLabel').textContent = `本月尚餘 ${daysLeft} 天`;
+    document.getElementById('metricStartTitle').textContent = (isAllView || activeForecast.offset === 0)
+      ? '銀行與錢包總額'
+      : '上月底結轉餘額';
+    document.getElementById('totalBankDisplay').textContent = fmtHKD(displayStart);
+    document.getElementById('bankCountLabel').textContent = (isAllView || activeForecast.offset === 0)
+      ? `${state.banks.length} 個帳戶`
+      : '接續上月預計結餘';
 
-    const ratio = totalFunds > 0 ? Math.round((totalUpcoming / totalFunds) * 100) : (totalUpcoming > 0 ? 100 : 0);
+    document.getElementById('metricIncomeTitle').textContent = isAllView
+      ? '全部待入收入'
+      : (activeForecast.offset === 0 ? '本月待入收入' : `${activeForecast.month}月預計收入`);
+    document.getElementById('totalIncomeDisplay').textContent = `+${fmtHKD(displayIncome)}`;
+    document.getElementById('incomeCountLabel').textContent = `${displayIncomeCount} 筆${(!isAllView && activeForecast.offset > 0) ? '（含每月固定）' : '待入帳'}`;
+
+    document.getElementById('metricExpenseTitle').textContent = isAllView
+      ? '全部待付消費'
+      : (activeForecast.offset === 0 ? '本月待付消費' : `${activeForecast.month}月預計消費`);
+    document.getElementById('totalUpcomingDisplay').textContent = `-${fmtHKD(displayExpense)}`;
+    document.getElementById('upcomingCountLabel').textContent = `${displayExpenseCount} 筆${(!isAllView && activeForecast.offset > 0) ? '（含每月固定）' : '待付'}`;
+
+    document.getElementById('metricDailyTitle').textContent = (isAllView || activeForecast.offset === 0)
+      ? '本月每日安全可用'
+      : `${activeForecast.month}月每日平均可用`;
+    document.getElementById('dailySafeDisplay').textContent = fmtHKD(dailySafe);
+    document.getElementById('daysLeftLabel').textContent = (isAllView || activeForecast.offset === 0)
+      ? `本月尚餘 ${daysBasis} 天`
+      : `依該月 ${daysBasis} 天計算`;
+
+    document.getElementById('usageRatioTitle').textContent = isAllView
+      ? '全部待付消費佔總資金比例'
+      : (activeForecast.offset === 0 ? '本月待付消費佔總資金比例' : `${activeForecast.month}月預計消費佔該月總資金比例`);
+
+    const ratio = totalFunds > 0 ? Math.round((displayExpense / totalFunds) * 100) : (displayExpense > 0 ? 100 : 0);
     const clampedRatio = Math.min(100, Math.max(0, ratio));
     const badge = document.getElementById('healthBadge');
     const fill = document.getElementById('usageBarFill');
     const progress = document.getElementById('usageProgressBar');
 
-    document.getElementById('usageRatioLabel').textContent = totalFunds <= 0 && totalUpcoming > 0 ? '超過 100%' : `${ratio}%`;
+    document.getElementById('usageRatioLabel').textContent = totalFunds <= 0 && displayExpense > 0 ? '超過 100%' : `${ratio}%`;
     fill.style.width = `${clampedRatio}%`;
     progress.setAttribute('aria-valuenow', String(clampedRatio));
 
@@ -287,7 +512,7 @@
 
     renderMonthlySummary();
     renderBanks();
-    renderCategoryBreakdown(upcomingExpenses, totalUpcoming);
+    renderCategoryBreakdown(isAllView ? allUpcomingExpenses : activeForecast.expenses, displayExpense);
 
     const recurringCount = state.expenses.filter((e) => Boolean(e.recurring)).length;
     document.getElementById('countUpcomingTab').textContent = String(pendingItems.length);
@@ -821,7 +1046,9 @@
       idEl.value = '';
       nameEl.value = '';
       amtEl.value = '';
-      dateEl.value = todayISO();
+      const currentYM = getYearMonthParts(0).ym;
+      const isFutureSelected = state.selectedMonth && state.selectedMonth !== 'all' && state.selectedMonth > currentYM;
+      dateEl.value = isFutureSelected ? `${state.selectedMonth}-01` : todayISO();
       recEl.checked = Boolean(defaultRecurring);
       delBtn.classList.add('hidden');
       syncTransactionModalKind(defaultKind);

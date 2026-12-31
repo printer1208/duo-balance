@@ -379,6 +379,73 @@ input:user-invalid, select:user-invalid {
   color: var(--muted);
 }
 
+/* Month Forecast Strip */
+.month-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.month-strip {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.month-pill {
+  flex: 0 0 auto;
+  min-inline-size: 6.8rem;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.12rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, transform 100ms ease;
+}
+
+.month-pill:hover {
+  background: var(--surface-subtle);
+}
+
+.month-pill:active {
+  transform: scale(0.98);
+}
+
+.month-pill[aria-selected="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 13%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+.month-pill-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.month-pill[aria-selected="true"] .month-pill-tag {
+  color: var(--primary);
+}
+
+.month-pill-val {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.month-pill-val.is-negative {
+  color: var(--error);
+}
+
 /* Progress Bar */
 .progress-block {
   display: flex;
