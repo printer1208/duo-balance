@@ -615,14 +615,24 @@
       dailyEl.style.color = 'var(--muted)';
     }
 
+    const recurringTransfers = state.expenses.filter((e) => Boolean(e.recurring) && isTransferItem(e));
+    const trSummaryEl = document.getElementById('monthlyTransferSummary');
+    if (recurringTransfers.length > 0) {
+      const trTotal = recurringTransfers.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      trSummaryEl.textContent = `每月固定內部轉帳：${recurringTransfers.length} 筆，共 ${fmtHKD(trTotal)}／月（帳戶間調動，不扣減可用額）`;
+      trSummaryEl.classList.remove('hidden');
+    } else {
+      trSummaryEl.classList.add('hidden');
+    }
+
     const badge = document.getElementById('monthlyBadge');
     const hint = document.getElementById('monthlyHint');
     badge.className = 'pill';
 
     if (recurringAll.length === 0) {
       badge.classList.add('pill-muted');
-      badge.textContent = '未設定每月項目';
-      hint.classList.remove('hidden');
+      badge.textContent = recurringTransfers.length > 0 ? '已設每月轉帳' : '未設定每月項目';
+      hint.classList.toggle('hidden', recurringTransfers.length > 0);
     } else {
       hint.classList.add('hidden');
       if (monthlyAvailable < 0) {
@@ -858,7 +868,7 @@
         topRow.appendChild(incPill);
       }
 
-      if (exp.recurring && !transfer) {
+      if (exp.recurring) {
         const rec = document.createElement('span');
         rec.className = 'pill pill-primary';
         rec.textContent = '每月';
@@ -1501,7 +1511,7 @@
     });
   }
 
-  function openTransferModal(tr = null) {
+  function openTransferModal(tr = null, defaultRecurring = false) {
     if (state.banks.length < 2) {
       showToast('請先建立至少 2 個銀行或錢包帳戶再進行內部轉帳', false);
       return;
@@ -1512,6 +1522,7 @@
     const amtEl = document.getElementById('transferAmount');
     const dateEl = document.getElementById('transferDate');
     const noteEl = document.getElementById('transferNote');
+    const recEl = document.getElementById('transferRecurring');
     const immRow = document.getElementById('transferImmediateRow');
     const immEl = document.getElementById('transferImmediate');
     const delBtn = document.getElementById('deleteTransferBtn');
@@ -1527,20 +1538,22 @@
       amtEl.value = String(tr.amount);
       dateEl.value = tr.dueDate || todayISO();
       noteEl.value = tr.title || '';
+      recEl.checked = Boolean(tr.recurring);
       immRow.classList.add('hidden');
       delBtn.classList.remove('hidden');
       subBtn.textContent = '儲存修改';
     } else {
-      titleEl.textContent = '內部轉帳';
+      titleEl.textContent = defaultRecurring ? '新增每月固定轉帳' : '內部轉帳';
       idEl.value = '';
       populateTransferSelects(state.banks[0].id, state.banks[1].id);
       amtEl.value = '';
       dateEl.value = todayISO();
       noteEl.value = '';
+      recEl.checked = Boolean(defaultRecurring);
       immRow.classList.remove('hidden');
-      immEl.checked = true;
+      immEl.checked = !defaultRecurring;
       delBtn.classList.add('hidden');
-      subBtn.textContent = '確認轉帳';
+      subBtn.textContent = defaultRecurring ? '儲存每月轉帳' : '確認轉帳';
     }
 
     transferDialog.showModal();
@@ -1577,6 +1590,7 @@
     const amount = parseAmount(document.getElementById('transferAmount').value);
     const dueDate = document.getElementById('transferDate').value || todayISO();
     const rawNote = document.getElementById('transferNote').value.trim();
+    const recurring = document.getElementById('transferRecurring').checked;
     const immediate = document.getElementById('transferImmediate').checked;
 
     let firstInvalid = null;
@@ -1608,6 +1622,7 @@
         existing.toBankId = toBankId;
         existing.amount = amount;
         existing.dueDate = dueDate;
+        existing.recurring = recurring;
       }
       showToast(`已更新轉帳紀錄「${title}」`, true);
     } else {
@@ -1625,14 +1640,14 @@
         fromBankId,
         toBankId,
         bankId: fromBankId,
-        recurring: false,
+        recurring,
         paid: Boolean(immediate),
         source: 'manual'
       });
       showToast(
         immediate
           ? `已轉帳 ${fmtHKD(amount)}：${fromBank ? fromBank.name : ''} → ${toBank ? toBank.name : ''}`
-          : `已加入待轉帳 ${fmtHKD(amount)}：${fromBank ? fromBank.name : ''} → ${toBank ? toBank.name : ''}`,
+          : `已加入${recurring ? '每月固定' : '待'}轉帳 ${fmtHKD(amount)}：${fromBank ? fromBank.name : ''} → ${toBank ? toBank.name : ''}`,
         true
       );
     }
@@ -1658,8 +1673,9 @@
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());
   document.getElementById('openClearBtn').addEventListener('click', () => clearConfirmDialog.showModal());
-  document.getElementById('quickTransferBtn').addEventListener('click', () => openTransferModal(null));
-  document.getElementById('bankTransferBtn').addEventListener('click', () => openTransferModal(null));
+  document.getElementById('quickTransferBtn').addEventListener('click', () => openTransferModal(null, false));
+  document.getElementById('bankTransferBtn').addEventListener('click', () => openTransferModal(null, false));
+  document.getElementById('addMonthlyTransferBtn').addEventListener('click', () => openTransferModal(null, true));
 
   document.getElementById('jumpNextMonthBtn').addEventListener('click', (e) => {
     const target = e.currentTarget.dataset.targetMonth;

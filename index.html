@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
   <div class="app-shell">
@@ -155,6 +155,7 @@
         <div class="topbar-actions">
           <button type="button" id="addMonthlyIncomeBtn" class="btn btn-success-soft">＋ 每月收入</button>
           <button type="button" id="addMonthlyExpenseBtn" class="btn btn-surface">＋ 每月支出</button>
+          <button type="button" id="addMonthlyTransferBtn" class="btn btn-surface">⇄ 每月轉帳</button>
         </div>
       </div>
 
@@ -175,6 +176,8 @@
           <span id="monthlyDailyLabel" class="metric-sub">平均每日可用 HK$0</span>
         </div>
       </div>
+
+      <p id="monthlyTransferSummary" class="row-meta hidden" style="margin-top: 0.65rem;"></p>
 
       <p id="monthlyHint" class="row-meta hidden" style="margin-top: 0.65rem;">
         提示：新增或編輯任何收支項目時勾選「每月固定」，就會自動計入每個月的可用餘額。
@@ -547,6 +550,11 @@
           <input type="text" id="transferNote" name="title" maxlength="60" placeholder="例如：八達通增值、FPS 轉數快、儲蓄轉帳" enterkeyhint="done" class="field-input">
         </div>
 
+        <label class="check-row">
+          <input type="checkbox" id="transferRecurring" name="recurring" class="checkbox-input">
+          <span>這是每月固定轉帳（例如每月自動儲蓄、固定增值錢包）</span>
+        </label>
+
         <label id="transferImmediateRow" class="check-row">
           <input type="checkbox" id="transferImmediate" name="immediate" class="checkbox-input" checked>
           <span>立即轉帳（馬上扣減轉出帳戶並加至轉入帳戶）</span>
@@ -563,6 +571,6 @@
     </form>
   </dialog>
 
-  <script src="./app.js?v=9" defer></script>
+  <script src="./app.js?v=10" defer></script>
 </body>
 </html>
