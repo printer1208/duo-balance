@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=10">
+  <link rel="stylesheet" href="./styles.css?v=11">
 </head>
 <body>
   <div class="app-shell">
@@ -191,7 +191,7 @@
         <div class="section-head">
           <div>
             <h2 id="banks-heading" class="section-title">我的銀行與錢包</h2>
-            <p class="section-desc">點一下金額快速更新餘額</p>
+            <p id="banksDesc" class="section-desc">點一下金額快速更新餘額</p>
           </div>
           <div class="topbar-actions">
             <button type="button" id="bankTransferBtn" class="btn btn-surface">⇄ 轉帳</button>
@@ -221,7 +221,7 @@
         <div class="section-head">
           <div>
             <h2 id="expenses-heading" class="section-title">即將收支（消費與收入）</h2>
-            <p class="section-desc">勾選後會自動從對應銀行扣款或入帳</p>
+            <p id="expensesDesc" class="section-desc">勾選後會自動從對應銀行扣款或入帳</p>
           </div>
           <div class="topbar-actions">
             <button type="button" id="addIncomeBtn" class="btn btn-success-soft">＋ 收入</button>
@@ -231,6 +231,7 @@
 
         <div class="filter-bar">
           <div class="tablist" role="tablist" aria-label="篩選收支狀態">
+            <button type="button" role="tab" data-filter="month" aria-selected="false" class="filter-tab"><span id="monthTabLabel">當月</span> (<span id="countMonthTab">0</span>)</button>
             <button type="button" role="tab" data-filter="upcoming" aria-selected="true" class="filter-tab">待處理 (<span id="countUpcomingTab">0</span>)</button>
             <button type="button" role="tab" data-filter="recurring" aria-selected="false" class="filter-tab">每月固定 (<span id="countRecurringTab">0</span>)</button>
             <button type="button" role="tab" data-filter="paid" aria-selected="false" class="filter-tab">已完成 (<span id="countPaidTab">0</span>)</button>
@@ -571,6 +572,6 @@
     </form>
   </dialog>
 
-  <script src="./app.js?v=10" defer></script>
+  <script src="./app.js?v=11" defer></script>
 </body>
 </html>

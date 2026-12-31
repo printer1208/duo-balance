@@ -183,6 +183,46 @@
     return `預計總額・將來（${m.year}年${m.month}月）`;
   }
 
+  function projectDateToMonth(iso, targetYear, targetMonth) {
+    const daysInTarget = new Date(targetYear, targetMonth, 0).getDate();
+    let day = 1;
+    if (iso && iso.length >= 10) {
+      const parsedDay = Number(iso.slice(8, 10));
+      if (Number.isFinite(parsedDay) && parsedDay >= 1) {
+        day = Math.min(parsedDay, daysInTarget);
+      }
+    }
+    return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function autoRolloverRecurringItems() {
+    const current = getYearMonthParts(0);
+    const archivedCopies = [];
+    let rolledCount = 0;
+
+    state.expenses.forEach((e) => {
+      if (!e.recurring || !e.paid) return;
+      const itemYM = (e.dueDate && e.dueDate.length >= 7) ? e.dueDate.slice(0, 7) : current.ym;
+      if (itemYM < current.ym) {
+        archivedCopies.push({
+          ...JSON.parse(JSON.stringify(e)),
+          id: uid('hist'),
+          recurring: false,
+          paid: true
+        });
+        e.dueDate = projectDateToMonth(e.dueDate, current.year, current.month);
+        e.paid = false;
+        rolledCount += 1;
+      }
+    });
+
+    if (rolledCount > 0) {
+      state.expenses.push(...archivedCopies);
+      saveState();
+      showToast(`已進入 ${current.year}年${current.month}月：${rolledCount} 筆每月固定項目已自動跳轉為本月待處理`, false);
+    }
+  }
+
   function buildMonthlyForecast(totalBank) {
     const current = getYearMonthParts(0);
     let maxOffset = 5; // Now + next 5 months by default
@@ -197,14 +237,24 @@
 
     const forecasts = [];
     let runningStart = Math.round(totalBank * 100) / 100;
+    const bankRunning = {};
+    state.banks.forEach((b) => {
+      bankRunning[b.id] = Math.round((Number(b.balance) || 0) * 100) / 100;
+    });
 
     for (let offset = 0; offset <= maxOffset; offset += 1) {
       const m = getYearMonthParts(offset);
       const incomes = [];
       const expenses = [];
+      const transfers = [];
+      const bankDeltaIn = {};
+      const bankDeltaOut = {};
+      state.banks.forEach((b) => {
+        bankDeltaIn[b.id] = 0;
+        bankDeltaOut[b.id] = 0;
+      });
 
       state.expenses.forEach((e) => {
-        if (isTransferItem(e)) return;
         const itemYM = (e.dueDate && e.dueDate.length >= 7) ? e.dueDate.slice(0, 7) : current.ym;
         let include = false;
 
@@ -216,19 +266,53 @@
         } else if (offset === 0) {
           include = !e.paid && itemYM <= current.ym;
         } else {
-          // Monthly recurring items apply to every future month unless pre-marked paid for that exact month
+          // Monthly recurring items (income, expense & internal transfers) roll into every future month
           include = !(m.ym === itemYM && e.paid);
         }
 
-        if (include) {
-          if (isIncomeItem(e)) incomes.push(e);
-          else expenses.push(e);
+        if (!include) return;
+
+        const amt = Number(e.amount) || 0;
+        const projected = (offset > 0 && e.recurring)
+          ? { ...e, dueDate: projectDateToMonth(e.dueDate, m.year, m.month), paid: false, _isProjectedFuture: true }
+          : e;
+
+        if (isTransferItem(e)) {
+          transfers.push(projected);
+          if (e.fromBankId && bankDeltaOut[e.fromBankId] !== undefined) {
+            bankDeltaOut[e.fromBankId] = Math.round((bankDeltaOut[e.fromBankId] + amt) * 100) / 100;
+          }
+          if (e.toBankId && bankDeltaIn[e.toBankId] !== undefined) {
+            bankDeltaIn[e.toBankId] = Math.round((bankDeltaIn[e.toBankId] + amt) * 100) / 100;
+          }
+        } else if (isIncomeItem(e)) {
+          incomes.push(projected);
+          const targetId = (e.bankId && bankDeltaIn[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
+          if (targetId && bankDeltaIn[targetId] !== undefined) {
+            bankDeltaIn[targetId] = Math.round((bankDeltaIn[targetId] + amt) * 100) / 100;
+          }
+        } else {
+          expenses.push(projected);
+          const targetId = (e.bankId && bankDeltaOut[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
+          if (targetId && bankDeltaOut[targetId] !== undefined) {
+            bankDeltaOut[targetId] = Math.round((bankDeltaOut[targetId] + amt) * 100) / 100;
+          }
         }
       });
 
       const incomeSum = Math.round(incomes.reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100) / 100;
       const expenseSum = Math.round(expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100) / 100;
       const endBalance = Math.round((runningStart + incomeSum - expenseSum) * 100) / 100;
+
+      const bankSnapshots = {};
+      state.banks.forEach((b) => {
+        const start = bankRunning[b.id];
+        const dIn = bankDeltaIn[b.id];
+        const dOut = bankDeltaOut[b.id];
+        const end = Math.round((start + dIn - dOut) * 100) / 100;
+        bankSnapshots[b.id] = { start, deltaIn: dIn, deltaOut: dOut, end };
+        bankRunning[b.id] = end;
+      });
 
       forecasts.push({
         key: m.ym,
@@ -238,6 +322,9 @@
         expenseSum,
         incomes,
         expenses,
+        transfers,
+        allItems: [...incomes, ...expenses, ...transfers],
+        bankSnapshots,
         endBalance
       });
 
@@ -379,6 +466,7 @@
       btn.append(tag, val, delta);
       btn.addEventListener('click', () => {
         state.selectedMonth = f.key;
+        state.filter = 'month';
         saveState();
         render();
       });
@@ -408,6 +496,7 @@
     allBtn.append(allTag, allVal, allDelta);
     allBtn.addEventListener('click', () => {
       state.selectedMonth = 'all';
+      if (state.filter === 'month') state.filter = 'upcoming';
       saveState();
       render();
     });
@@ -566,10 +655,22 @@
     document.getElementById('demoBanner').classList.toggle('hidden', !state.isDemo);
 
     renderMonthlySummary();
-    renderBanks();
+    renderBanks(activeForecast, isAllView);
     renderCategoryBreakdown(isAllView ? allUpcomingExpenses : activeForecast.expenses, displayExpense);
 
     const recurringCount = state.expenses.filter((e) => Boolean(e.recurring)).length;
+    const monthTabBtn = document.querySelector('.filter-tab[data-filter="month"]');
+    if (isAllView) {
+      monthTabBtn.classList.add('hidden');
+      if (state.filter === 'month') state.filter = 'upcoming';
+    } else {
+      monthTabBtn.classList.remove('hidden');
+      document.getElementById('monthTabLabel').textContent = activeForecast.offset === 0
+        ? `本月(${activeForecast.month}月)`
+        : `${activeForecast.year === current.year ? '' : `${activeForecast.year}/`}${activeForecast.month}月`;
+      document.getElementById('countMonthTab').textContent = String(activeForecast.allItems.length);
+    }
+
     document.getElementById('countUpcomingTab').textContent = String(pendingItems.length);
     document.getElementById('countRecurringTab').textContent = String(recurringCount);
     document.getElementById('countPaidTab').textContent = String(completedItems.length);
@@ -578,7 +679,7 @@
       btn.setAttribute('aria-selected', String(btn.dataset.filter === state.filter));
     });
 
-    renderExpenses();
+    renderExpenses(activeForecast, isAllView);
   }
 
   function renderMonthlySummary() {
@@ -649,10 +750,19 @@
     }
   }
 
-  function renderBanks() {
+  function renderBanks(activeForecast = null, isAllView = true) {
     const list = document.getElementById('bankList');
     const empty = document.getElementById('bankEmptyState');
+    const banksDescEl = document.getElementById('banksDesc');
     list.innerHTML = '';
+
+    if (!isAllView && activeForecast) {
+      banksDescEl.textContent = activeForecast.offset === 0
+        ? `點一下金額更新・下方顯示本月（${activeForecast.month}月）預計結餘`
+        : `點一下金額更新・下方顯示 ${activeForecast.year}年${activeForecast.month}月 預計（含每月固定收支與轉帳）`;
+    } else {
+      banksDescEl.textContent = '點一下金額快速更新餘額（下方為全部待處理後預估）';
+    }
 
     if (state.banks.length === 0) {
       empty.classList.remove('hidden');
@@ -661,19 +771,30 @@
     empty.classList.add('hidden');
 
     state.banks.forEach((bank) => {
-      const plannedOut = state.expenses
-        .filter((e) => !e.paid && (
-          (isExpenseItem(e) && e.bankId === bank.id) ||
-          (isTransferItem(e) && e.fromBankId === bank.id)
-        ))
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const plannedIn = state.expenses
-        .filter((e) => !e.paid && (
-          (isIncomeItem(e) && e.bankId === bank.id) ||
-          (isTransferItem(e) && e.toBankId === bank.id)
-        ))
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      const afterBank = (Number(bank.balance) || 0) + plannedIn - plannedOut;
+      let plannedIn = 0;
+      let plannedOut = 0;
+      let afterBank = Number(bank.balance) || 0;
+
+      if (!isAllView && activeForecast && activeForecast.bankSnapshots && activeForecast.bankSnapshots[bank.id]) {
+        const snap = activeForecast.bankSnapshots[bank.id];
+        plannedIn = snap.deltaIn;
+        plannedOut = snap.deltaOut;
+        afterBank = snap.end;
+      } else {
+        plannedOut = state.expenses
+          .filter((e) => !e.paid && (
+            (isExpenseItem(e) && e.bankId === bank.id) ||
+            (isTransferItem(e) && e.fromBankId === bank.id)
+          ))
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        plannedIn = state.expenses
+          .filter((e) => !e.paid && (
+            (isIncomeItem(e) && e.bankId === bank.id) ||
+            (isTransferItem(e) && e.toBankId === bank.id)
+          ))
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        afterBank = Math.round(((Number(bank.balance) || 0) + plannedIn - plannedOut) * 100) / 100;
+      }
 
       const li = document.createElement('li');
       li.className = 'bank-row';
@@ -697,11 +818,13 @@
 
       const sub = document.createElement('p');
       sub.className = 'row-meta';
-      if (plannedIn > 0 || plannedOut > 0) {
+      const monthPrefix = (!isAllView && activeForecast) ? `${activeForecast.month}月預計` : '預計';
+      if (plannedIn > 0 || plannedOut > 0 || (!isAllView && activeForecast && activeForecast.offset > 0)) {
         const parts = [];
-        if (plannedIn > 0) parts.push(`待入 +${fmtHKD(plannedIn)}`);
-        if (plannedOut > 0) parts.push(`待扣 -${fmtHKD(plannedOut)}`);
-        sub.textContent = `${parts.join(' · ')} → 預計 ${fmtHKD(afterBank)}`;
+        if (plannedIn > 0) parts.push(`+${fmtHKD(plannedIn)}`);
+        if (plannedOut > 0) parts.push(`-${fmtHKD(plannedOut)}`);
+        const deltaText = parts.length ? `（該月 ${parts.join(' / ')}）` : '（該月無變動）';
+        sub.textContent = `${monthPrefix} ${fmtHKD(afterBank)} ${deltaText}`;
         if (afterBank < 0) sub.style.color = 'var(--error)';
       } else if (bank.note) {
         sub.textContent = bank.note;
@@ -784,15 +907,30 @@
     });
   }
 
-  function renderExpenses() {
+  function renderExpenses(activeForecast = null, isAllView = true) {
     const list = document.getElementById('expenseList');
     const empty = document.getElementById('expenseEmptyState');
+    const descElHeader = document.getElementById('expensesDesc');
     list.innerHTML = '';
 
-    let items = [...state.expenses];
-    if (state.filter === 'upcoming') items = items.filter((e) => !e.paid);
-    else if (state.filter === 'paid') items = items.filter((e) => e.paid);
-    else if (state.filter === 'recurring') items = items.filter((e) => Boolean(e.recurring));
+    const isMonthMode = state.filter === 'month' && !isAllView && Boolean(activeForecast);
+    if (isMonthMode && activeForecast.offset > 0) {
+      descElHeader.textContent = `正在預覽 ${activeForecast.year}年${activeForecast.month}月 收支（含每月固定自動跳轉）`;
+    } else if (isMonthMode) {
+      descElHeader.textContent = `本月（${activeForecast.month}月）待處理項目・勾選即自動扣款或入帳`;
+    } else {
+      descElHeader.textContent = '勾選後會自動從對應銀行扣款或入帳';
+    }
+
+    let items = [];
+    if (isMonthMode) {
+      items = [...activeForecast.allItems];
+    } else {
+      items = [...state.expenses];
+      if (state.filter === 'upcoming') items = items.filter((e) => !e.paid);
+      else if (state.filter === 'paid') items = items.filter((e) => e.paid);
+      else if (state.filter === 'recurring') items = items.filter((e) => Boolean(e.recurring));
+    }
 
     items.sort((a, b) => {
       if (a.paid !== b.paid) return a.paid ? 1 : -1;
@@ -803,12 +941,15 @@
       empty.classList.remove('hidden');
       const titleEl = document.getElementById('expenseEmptyTitle');
       const descEl = document.getElementById('expenseEmptyDesc');
-      if (state.filter === 'paid') {
+      if (isMonthMode) {
+        titleEl.textContent = `${activeForecast.year}年${activeForecast.month}月 暫無排定項目`;
+        descEl.textContent = '點上方「＋ 消費／＋ 收入」或勾選「每月固定」，就會自動出現在每個月的預估清單。';
+      } else if (state.filter === 'paid') {
         titleEl.textContent = '還沒有已完成紀錄';
         descEl.textContent = '勾選「已付款／已入帳」或透過 Apple Wallet 捷徑入帳後，會顯示在這裡。';
       } else if (state.filter === 'recurring') {
         titleEl.textContent = '還沒有每月固定項目';
-        descEl.textContent = '點上方「＋ 每月收入」或「＋ 每月支出」加入出糧、房租或訂閱，系統就會自動算出每月可用額。';
+        descEl.textContent = '點上方「＋ 每月收入／＋ 每月支出／⇄ 每月轉帳」加入固定項目，系統會自動跟隨月份跳轉。';
       } else {
         titleEl.textContent = '目前沒有待處理收支';
         descEl.textContent = '把接下來的出糧、收款、房租、卡數或聚餐預算加進來，馬上知道還剩多少可用餘額。';
@@ -820,6 +961,8 @@
     items.forEach((exp) => {
       const income = isIncomeItem(exp);
       const transfer = isTransferItem(exp);
+      const isFutureProj = Boolean(exp._isProjectedFuture);
+      const sourceItem = isFutureProj ? (state.expenses.find((x) => x.id === exp.id) || exp) : exp;
       const bank = state.banks.find((b) => b.id === exp.bankId);
       const fromBank = transfer ? state.banks.find((b) => b.id === exp.fromBankId) : null;
       const toBank = transfer ? state.banks.find((b) => b.id === exp.toBankId) : null;
@@ -828,7 +971,9 @@
 
       const cbLabel = document.createElement('label');
       cbLabel.className = 'checkbox-wrap';
-      if (transfer) {
+      if (isFutureProj) {
+        cbLabel.setAttribute('aria-label', `未來月份循環預估：${exp.title}`);
+      } else if (transfer) {
         cbLabel.setAttribute('aria-label', exp.paid ? `撤回內部轉帳「${exp.title}」` : `執行內部轉帳「${exp.title}」`);
       } else if (income) {
         cbLabel.setAttribute('aria-label', exp.paid ? `將收入「${exp.title}」改回待入帳` : `將收入「${exp.title}」標記為已入帳並加入銀行餘額`);
@@ -840,13 +985,22 @@
       cb.type = 'checkbox';
       cb.checked = Boolean(exp.paid);
       cb.className = 'checkbox-input';
-      cb.addEventListener('change', () => toggleExpensePaid(exp.id));
+      if (isFutureProj) {
+        cb.style.opacity = '0.45';
+        cb.addEventListener('change', (ev) => {
+          ev.preventDefault();
+          cb.checked = false;
+          showToast(`這是 ${activeForecast.month}月 的每月循環預估；進入該月時會自動轉為待處理可勾選`, false);
+        });
+      } else {
+        cb.addEventListener('change', () => toggleExpensePaid(exp.id));
+      }
       cbLabel.appendChild(cb);
 
       const infoBtn = document.createElement('button');
       infoBtn.type = 'button';
       infoBtn.className = 'expense-main-btn';
-      infoBtn.addEventListener('click', () => (transfer ? openTransferModal(exp) : openExpenseModal(exp)));
+      infoBtn.addEventListener('click', () => (transfer ? openTransferModal(sourceItem) : openExpenseModal(sourceItem)));
 
       const topRow = document.createElement('div');
       topRow.className = 'row-title-line';
@@ -1681,6 +1835,7 @@
     const target = e.currentTarget.dataset.targetMonth;
     if (target) {
       state.selectedMonth = target;
+      state.filter = 'month';
       saveState();
       render();
     }
@@ -1715,6 +1870,8 @@
         document.addEventListener('visibilitychange', () => {
           if (document.visibilityState === 'visible') {
             reg.update().catch(() => {});
+            autoRolloverRecurringItems();
+            render();
           }
         });
       }).catch(() => {});
@@ -1723,6 +1880,7 @@
 
   initTheme();
   setupDialogs();
+  autoRolloverRecurringItems();
   render();
   processIncomingShortcutURL();
 })();
