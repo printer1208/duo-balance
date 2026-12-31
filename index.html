@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=14">
+  <link rel="stylesheet" href="./styles.css?v=15">
 </head>
 <body>
   <div class="app-shell">
@@ -303,8 +303,14 @@
             <option value="digital">電子錢包（八達通 / PayMe / AlipayHK）</option>
             <option value="cash">現金</option>
             <option value="savings">儲蓄／定期</option>
+            <option value="loan">樓按／供款戶口（貸款）</option>
           </select>
         </div>
+
+        <label class="check-row">
+          <input type="checkbox" id="bankExcludeAvail" name="excludeFromAvailable" class="checkbox-input">
+          <span>不計入可用額（例如樓按、供款戶口：轉入這裡的錢會當作支出扣減可用額）</span>
+        </label>
 
         <div class="field">
           <label for="bankNote" class="field-label">備註（選填）</label>
@@ -594,6 +600,6 @@
     </form>
   </dialog>
 
-  <script src="./app.js?v=14" defer></script>
+  <script src="./app.js?v=15" defer></script>
 </body>
 </html>
