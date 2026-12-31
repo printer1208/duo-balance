@@ -478,6 +478,24 @@ input:user-invalid, select:user-invalid {
   color: var(--error);
 }
 
+.month-pill-delta {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.future-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  font-size: 0.78rem;
+}
+
 /* Progress Bar */
 .progress-block {
   display: flex;

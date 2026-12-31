@@ -212,7 +212,8 @@
           }
         } else if (offset === 0) {
           include = !e.paid && itemYM <= current.ym;
-        } else if (m.ym >= itemYM) {
+        } else {
+          // Monthly recurring items apply to every future month unless pre-marked paid for that exact month
           include = !(m.ym === itemYM && e.paid);
         }
 
@@ -359,7 +360,20 @@
       val.className = `month-pill-val tabular-nums${f.endBalance < 0 ? ' is-negative' : ''}`;
       val.textContent = fmtHKD(f.endBalance);
 
-      btn.append(tag, val);
+      const monthNet = Math.round((f.incomeSum - f.expenseSum) * 100) / 100;
+      const delta = document.createElement('span');
+      delta.className = 'month-pill-delta tabular-nums';
+      if (monthNet > 0) {
+        delta.textContent = `淨 +${fmtHKD(monthNet)}`;
+        delta.style.color = 'var(--success)';
+      } else if (monthNet < 0) {
+        delta.textContent = `淨 ${fmtHKD(monthNet)}`;
+        delta.style.color = 'var(--warning)';
+      } else {
+        delta.textContent = '無待扣變動';
+      }
+
+      btn.append(tag, val, delta);
       btn.addEventListener('click', () => {
         state.selectedMonth = f.key;
         saveState();
@@ -383,7 +397,12 @@
     allVal.className = `month-pill-val tabular-nums${allNetBalance < 0 ? ' is-negative' : ''}`;
     allVal.textContent = fmtHKD(allNetBalance);
 
-    allBtn.append(allTag, allVal);
+    const allDelta = document.createElement('span');
+    allDelta.className = 'month-pill-delta tabular-nums';
+    const allDiff = Math.round((allIncomeSum - allExpenseSum) * 100) / 100;
+    allDelta.textContent = allDiff === 0 ? '無待處理' : `淨 ${allDiff > 0 ? '+' : ''}${fmtHKD(allDiff)}`;
+
+    allBtn.append(allTag, allVal, allDelta);
     allBtn.addEventListener('click', () => {
       state.selectedMonth = 'all';
       saveState();
@@ -444,13 +463,30 @@
     }
 
     const noteEl = document.getElementById('selectedMonthNote');
+    const calloutEl = document.getElementById('futureItemsCallout');
+    const calloutTextEl = document.getElementById('futureItemsCalloutText');
+    const jumpBtn = document.getElementById('jumpNextMonthBtn');
+    calloutEl.classList.add('hidden');
+
     if (isAllView) {
       noteEl.textContent = '以目前銀行實際總額，一次加減全部未完成收支計算。';
     } else if (activeForecast.offset === 0) {
-      const count = activeForecast.incomes.length + activeForecast.expenses.length;
-      noteEl.textContent = count > 0
-        ? `本月尚有 ${count} 筆待處理收支（未來的月份項目已自動歸入相應月份）。`
-        : '本月目前沒有剩餘待處理收支，點選下方月份可看將來預估。';
+      const combinedNow = [...activeForecast.incomes, ...activeForecast.expenses];
+      if (combinedNow.length > 0) {
+        const previewNames = combinedNow.slice(0, 3).map((x) => `${x.title}(${isIncomeItem(x) ? '+' : '-'}${fmtHKD(x.amount)})`).join('、');
+        const extra = combinedNow.length > 3 ? ` 等共 ${combinedNow.length} 筆` : '';
+        noteEl.textContent = `本月計入：${previewNames}${extra}`;
+      } else {
+        noteEl.textContent = '本月目前沒有排在這個月的待處理收支。';
+        const nextMonth = forecasts[1];
+        if (nextMonth && (nextMonth.incomes.length > 0 || nextMonth.expenses.length > 0)) {
+          const nextCount = nextMonth.incomes.length + nextMonth.expenses.length;
+          calloutTextEl.textContent = `你有 ${nextCount} 筆每月固定／排定收支在下月（${nextMonth.year}年${nextMonth.month}月）扣款或入帳，下月底預計為 ${fmtHKD(nextMonth.endBalance)}。`;
+          jumpBtn.textContent = `查看 ${nextMonth.month}月結餘`;
+          jumpBtn.dataset.targetMonth = nextMonth.key;
+          calloutEl.classList.remove('hidden');
+        }
+      }
     } else {
       const combined = [...activeForecast.incomes, ...activeForecast.expenses];
       if (combined.length > 0) {
@@ -1063,7 +1099,7 @@
       nameEl.value = '';
       amtEl.value = '';
       const currentYM = getYearMonthParts(0).ym;
-      const isFutureSelected = state.selectedMonth && state.selectedMonth !== 'all' && state.selectedMonth > currentYM;
+      const isFutureSelected = !defaultRecurring && state.selectedMonth && state.selectedMonth !== 'all' && state.selectedMonth > currentYM;
       dateEl.value = isFutureSelected ? `${state.selectedMonth}-01` : todayISO();
       recEl.checked = Boolean(defaultRecurring);
       delBtn.classList.add('hidden');
@@ -1398,6 +1434,15 @@
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());
   document.getElementById('openClearBtn').addEventListener('click', () => clearConfirmDialog.showModal());
+
+  document.getElementById('jumpNextMonthBtn').addEventListener('click', (e) => {
+    const target = e.currentTarget.dataset.targetMonth;
+    if (target) {
+      state.selectedMonth = target;
+      saveState();
+      render();
+    }
+  });
 
   document.getElementById('forceRefreshBtn').addEventListener('click', async () => {
     try {

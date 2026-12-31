@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=7">
+  <link rel="stylesheet" href="./styles.css?v=8">
 </head>
 <body>
   <div class="app-shell">
@@ -95,6 +95,11 @@
       </div>
 
       <p id="selectedMonthNote" class="row-meta"></p>
+
+      <div id="futureItemsCallout" class="future-callout hidden">
+        <span id="futureItemsCalloutText"></span>
+        <button type="button" id="jumpNextMonthBtn" class="btn btn-primary" style="padding: 0.35rem 0.7rem; font-size: 0.76rem;">查看下月結餘</button>
+      </div>
 
       <!-- Month-by-Month Forecast Selector (Now & Future Months) -->
       <div class="month-strip-wrap">
@@ -486,6 +491,6 @@
     </div>
   </dialog>
 
-  <script src="./app.js?v=7" defer></script>
+  <script src="./app.js?v=8" defer></script>
 </body>
 </html>
