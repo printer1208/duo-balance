@@ -13,7 +13,7 @@
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=8">
+  <link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
   <div class="app-shell">
@@ -90,6 +90,7 @@
         <div class="hero-cta-group">
           <button type="button" id="quickAddExpenseBtn" class="btn btn-primary">＋ 記一筆消費</button>
           <button type="button" id="quickAddIncomeBtn" class="btn btn-success-soft">＋ 記一筆收入</button>
+          <button type="button" id="quickTransferBtn" class="btn btn-surface">⇄ 內部轉帳</button>
           <button type="button" id="quickAddBankBtn" class="btn btn-surface">＋ 新增銀行</button>
         </div>
       </div>
@@ -189,7 +190,10 @@
             <h2 id="banks-heading" class="section-title">我的銀行與錢包</h2>
             <p class="section-desc">點一下金額快速更新餘額</p>
           </div>
-          <button type="button" id="addBankBtn" class="btn">＋ 新增帳戶</button>
+          <div class="topbar-actions">
+            <button type="button" id="bankTransferBtn" class="btn btn-surface">⇄ 轉帳</button>
+            <button type="button" id="addBankBtn" class="btn">＋ 新增帳戶</button>
+          </div>
         </div>
 
         <ul id="bankList" class="item-list" aria-label="銀行帳戶列表"></ul>
@@ -491,6 +495,74 @@
     </div>
   </dialog>
 
-  <script src="./app.js?v=8" defer></script>
+  <!-- MODAL 6: Internal Transfer (Bank <-> Bank / Wallet) -->
+  <dialog id="transferDialog" closedby="any" aria-labelledby="transferDialogTitle">
+    <form id="transferForm" class="dialog-form" novalidate>
+      <div class="dialog-head">
+        <h1 id="transferDialogTitle" class="dialog-title">內部轉帳</h1>
+        <button type="button" data-close-dialog="transferDialog" class="btn btn-icon" aria-label="關閉">✕</button>
+      </div>
+
+      <div class="dialog-body">
+        <input type="hidden" id="transferId" name="id">
+        <p class="row-meta">在自己的銀行與電子錢包之間轉移資金，只會調整兩個帳戶餘額，<strong>不會影響總資產或消費統計</strong>。</p>
+
+        <div class="field">
+          <label for="transferFromBank" class="field-label">轉出帳戶（從） <span aria-hidden="true">*</span></label>
+          <select id="transferFromBank" name="fromBankId" class="field-select"></select>
+        </div>
+
+        <div class="swap-row">
+          <button type="button" id="swapTransferBanksBtn" class="btn btn-surface" style="padding: 0.35rem 0.75rem; font-size: 0.76rem;">⇅ 對調轉出與轉入帳戶</button>
+        </div>
+
+        <div class="field">
+          <label for="transferToBank" class="field-label">轉入帳戶（到） <span aria-hidden="true">*</span></label>
+          <select id="transferToBank" name="toBankId" class="field-select"></select>
+          <p id="transferBankErr" class="field-error hidden" role="alert"></p>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="transferAmount" class="field-label">轉帳金額（HK$） <span aria-hidden="true">*</span></label>
+            <input type="text" id="transferAmount" name="amount" inputmode="decimal" required placeholder="例如：500" enterkeyhint="done" class="field-input tabular-nums">
+            <p id="transferAmountErr" class="field-error hidden" role="alert"></p>
+          </div>
+
+          <div class="field">
+            <label for="transferDate" class="field-label">轉帳日期</label>
+            <input type="date" id="transferDate" name="dueDate" class="field-input">
+          </div>
+        </div>
+
+        <div class="quick-amt-row" aria-label="快速填入常用金額">
+          <button type="button" data-quick-amt="250" class="btn btn-surface quick-amt-chip">+$250</button>
+          <button type="button" data-quick-amt="500" class="btn btn-surface quick-amt-chip">+$500</button>
+          <button type="button" data-quick-amt="1000" class="btn btn-surface quick-amt-chip">+$1,000</button>
+          <button type="button" data-quick-amt="5000" class="btn btn-surface quick-amt-chip">+$5,000</button>
+        </div>
+
+        <div class="field">
+          <label for="transferNote" class="field-label">備註（選填）</label>
+          <input type="text" id="transferNote" name="title" maxlength="60" placeholder="例如：八達通增值、FPS 轉數快、儲蓄轉帳" enterkeyhint="done" class="field-input">
+        </div>
+
+        <label id="transferImmediateRow" class="check-row">
+          <input type="checkbox" id="transferImmediate" name="immediate" class="checkbox-input" checked>
+          <span>立即轉帳（馬上扣減轉出帳戶並加至轉入帳戶）</span>
+        </label>
+      </div>
+
+      <div class="dialog-foot">
+        <button type="button" id="deleteTransferBtn" class="btn btn-danger-soft hidden">刪除此紀錄</button>
+        <div class="dialog-foot-right">
+          <button type="button" data-close-dialog="transferDialog" class="btn">取消</button>
+          <button type="submit" id="transferSubmitBtn" class="btn btn-primary">確認轉帳</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="./app.js?v=9" defer></script>
 </body>
 </html>

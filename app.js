@@ -52,6 +52,8 @@
   ];
 
   const isIncomeItem = (item) => item && item.kind === 'income';
+  const isTransferItem = (item) => item && item.kind === 'transfer';
+  const isExpenseItem = (item) => item && !isIncomeItem(item) && !isTransferItem(item);
 
   let state = loadState();
   let undoSnapshot = null;
@@ -202,6 +204,7 @@
       const expenses = [];
 
       state.expenses.forEach((e) => {
+        if (isTransferItem(e)) return;
         const itemYM = (e.dueDate && e.dueDate.length >= 7) ? e.dueDate.slice(0, 7) : current.ym;
         let include = false;
 
@@ -327,7 +330,7 @@
     const totalBank = state.banks.reduce((sum, b) => sum + (Number(b.balance) || 0), 0);
     const pendingItems = state.expenses.filter((e) => !e.paid);
     const completedItems = state.expenses.filter((e) => e.paid);
-    const allUpcomingExpenses = pendingItems.filter((e) => !isIncomeItem(e));
+    const allUpcomingExpenses = pendingItems.filter((e) => isExpenseItem(e));
     const allUpcomingIncomes = pendingItems.filter((e) => isIncomeItem(e));
 
     const allExpenseSum = allUpcomingExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
@@ -579,9 +582,9 @@
   }
 
   function renderMonthlySummary() {
-    const recurringAll = state.expenses.filter((e) => Boolean(e.recurring));
+    const recurringAll = state.expenses.filter((e) => Boolean(e.recurring) && !isTransferItem(e));
     const recurringIncomes = recurringAll.filter((e) => isIncomeItem(e));
-    const recurringExpenses = recurringAll.filter((e) => !isIncomeItem(e));
+    const recurringExpenses = recurringAll.filter((e) => isExpenseItem(e));
 
     const monthlyIncome = recurringIncomes.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
     const monthlyExpense = recurringExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
@@ -649,10 +652,16 @@
 
     state.banks.forEach((bank) => {
       const plannedOut = state.expenses
-        .filter((e) => !e.paid && !isIncomeItem(e) && e.bankId === bank.id)
+        .filter((e) => !e.paid && (
+          (isExpenseItem(e) && e.bankId === bank.id) ||
+          (isTransferItem(e) && e.fromBankId === bank.id)
+        ))
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const plannedIn = state.expenses
-        .filter((e) => !e.paid && isIncomeItem(e) && e.bankId === bank.id)
+        .filter((e) => !e.paid && (
+          (isIncomeItem(e) && e.bankId === bank.id) ||
+          (isTransferItem(e) && e.toBankId === bank.id)
+        ))
         .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
       const afterBank = (Number(bank.balance) || 0) + plannedIn - plannedOut;
 
@@ -800,13 +809,18 @@
 
     items.forEach((exp) => {
       const income = isIncomeItem(exp);
+      const transfer = isTransferItem(exp);
       const bank = state.banks.find((b) => b.id === exp.bankId);
+      const fromBank = transfer ? state.banks.find((b) => b.id === exp.fromBankId) : null;
+      const toBank = transfer ? state.banks.find((b) => b.id === exp.toBankId) : null;
       const li = document.createElement('li');
       li.className = `expense-row${exp.paid ? ' is-paid' : ''}`;
 
       const cbLabel = document.createElement('label');
       cbLabel.className = 'checkbox-wrap';
-      if (income) {
+      if (transfer) {
+        cbLabel.setAttribute('aria-label', exp.paid ? `撤回內部轉帳「${exp.title}」` : `執行內部轉帳「${exp.title}」`);
+      } else if (income) {
         cbLabel.setAttribute('aria-label', exp.paid ? `將收入「${exp.title}」改回待入帳` : `將收入「${exp.title}」標記為已入帳並加入銀行餘額`);
       } else {
         cbLabel.setAttribute('aria-label', exp.paid ? `將「${exp.title}」標記為待付款` : `將「${exp.title}」標記為已付款並從銀行扣款`);
@@ -822,7 +836,7 @@
       const infoBtn = document.createElement('button');
       infoBtn.type = 'button';
       infoBtn.className = 'expense-main-btn';
-      infoBtn.addEventListener('click', () => openExpenseModal(exp));
+      infoBtn.addEventListener('click', () => (transfer ? openTransferModal(exp) : openExpenseModal(exp)));
 
       const topRow = document.createElement('div');
       topRow.className = 'row-title-line';
@@ -832,14 +846,19 @@
       titleEl.textContent = exp.title;
       topRow.appendChild(titleEl);
 
-      if (income) {
+      if (transfer) {
+        const trPill = document.createElement('span');
+        trPill.className = 'pill pill-primary';
+        trPill.textContent = '內部轉帳';
+        topRow.appendChild(trPill);
+      } else if (income) {
         const incPill = document.createElement('span');
         incPill.className = 'pill pill-success';
         incPill.textContent = '收入';
         topRow.appendChild(incPill);
       }
 
-      if (exp.recurring) {
+      if (exp.recurring && !transfer) {
         const rec = document.createElement('span');
         rec.className = 'pill pill-primary';
         rec.textContent = '每月';
@@ -855,9 +874,14 @@
 
       const metaRow = document.createElement('span');
       metaRow.className = 'row-meta';
-      const parts = [exp.category || (income ? '其他收入' : '其他'), formatShortDate(exp.dueDate)];
-      if (bank) parts.push(bank.name);
-      metaRow.textContent = parts.join(' · ');
+      if (transfer) {
+        const route = `${fromBank ? fromBank.name : '原帳戶'} → ${toBank ? toBank.name : '目標帳戶'}`;
+        metaRow.textContent = `${route} · ${formatShortDate(exp.dueDate)}`;
+      } else {
+        const parts = [exp.category || (income ? '其他收入' : '其他'), formatShortDate(exp.dueDate)];
+        if (bank) parts.push(bank.name);
+        metaRow.textContent = parts.join(' · ');
+      }
 
       infoBtn.append(topRow, metaRow);
 
@@ -866,7 +890,10 @@
 
       const amtSpan = document.createElement('span');
       amtSpan.className = 'expense-amt tabular-nums';
-      if (income) {
+      if (transfer) {
+        amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--primary)';
+        amtSpan.textContent = `⇄ ${fmtHKD(exp.amount)}`;
+      } else if (income) {
         amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--success)';
         amtSpan.textContent = `+${fmtHKD(exp.amount)}`;
       } else {
@@ -876,7 +903,9 @@
 
       const statusTag = document.createElement('span');
       statusTag.className = 'expense-status';
-      if (income) {
+      if (transfer) {
+        statusTag.textContent = exp.paid ? '已轉帳' : '待轉帳';
+      } else if (income) {
         statusTag.textContent = exp.paid ? '已入帳' : '待入帳';
       } else {
         statusTag.textContent = exp.paid ? '已扣款' : '待付款';
@@ -893,10 +922,29 @@
     const exp = state.expenses.find((e) => e.id === expenseId);
     if (!exp) return;
 
+    const transfer = isTransferItem(exp);
     const income = isIncomeItem(exp);
-    const targetBank = state.banks.find((b) => b.id === exp.bankId) || state.banks[0];
     exp.paid = !exp.paid;
     state.isDemo = false;
+
+    if (transfer) {
+      const fromBank = state.banks.find((b) => b.id === exp.fromBankId);
+      const toBank = state.banks.find((b) => b.id === exp.toBankId);
+      if (exp.paid) {
+        if (fromBank) fromBank.balance = Math.round(((Number(fromBank.balance) || 0) - exp.amount) * 100) / 100;
+        if (toBank) toBank.balance = Math.round(((Number(toBank.balance) || 0) + exp.amount) * 100) / 100;
+        showToast(`已完成轉帳：${fromBank ? fromBank.name : '轉出'} → ${toBank ? toBank.name : '轉入'} ${fmtHKD(exp.amount)}`, true);
+      } else {
+        if (fromBank) fromBank.balance = Math.round(((Number(fromBank.balance) || 0) + exp.amount) * 100) / 100;
+        if (toBank) toBank.balance = Math.round(((Number(toBank.balance) || 0) - exp.amount) * 100) / 100;
+        showToast(`已撤回轉帳：${fromBank ? fromBank.name : '原帳戶'} 退回 ${fmtHKD(exp.amount)}`, true);
+      }
+      saveState();
+      render();
+      return;
+    }
+
+    const targetBank = state.banks.find((b) => b.id === exp.bankId) || state.banks[0];
 
     if (targetBank) {
       if (income) {
@@ -930,9 +978,10 @@
   const applePayDialog = document.getElementById('applePayDialog');
   const backupDialog = document.getElementById('backupDialog');
   const clearConfirmDialog = document.getElementById('clearConfirmDialog');
+  const transferDialog = document.getElementById('transferDialog');
 
   function setupDialogs() {
-    const dialogs = [bankDialog, expenseDialog, applePayDialog, backupDialog, clearConfirmDialog];
+    const dialogs = [bankDialog, expenseDialog, applePayDialog, backupDialog, clearConfirmDialog, transferDialog];
 
     dialogs.forEach((dlg) => {
       dlg.addEventListener('close', () => {
@@ -1431,9 +1480,186 @@
   document.getElementById('addMonthlyIncomeBtn').addEventListener('click', () => openExpenseModal(null, 'income', true));
   document.getElementById('addMonthlyExpenseBtn').addEventListener('click', () => openExpenseModal(null, 'expense', true));
 
+  function populateTransferSelects(fromId, toId) {
+    const fromSel = document.getElementById('transferFromBank');
+    const toSel = document.getElementById('transferToBank');
+    fromSel.innerHTML = '';
+    toSel.innerHTML = '';
+    state.banks.forEach((b) => {
+      const label = `${b.name} (${fmtHKD(b.balance)})`;
+      const o1 = document.createElement('option');
+      o1.value = b.id;
+      o1.textContent = label;
+      if (b.id === fromId) o1.selected = true;
+      fromSel.appendChild(o1);
+
+      const o2 = document.createElement('option');
+      o2.value = b.id;
+      o2.textContent = label;
+      if (b.id === toId) o2.selected = true;
+      toSel.appendChild(o2);
+    });
+  }
+
+  function openTransferModal(tr = null) {
+    if (state.banks.length < 2) {
+      showToast('請先建立至少 2 個銀行或錢包帳戶再進行內部轉帳', false);
+      return;
+    }
+
+    const titleEl = document.getElementById('transferDialogTitle');
+    const idEl = document.getElementById('transferId');
+    const amtEl = document.getElementById('transferAmount');
+    const dateEl = document.getElementById('transferDate');
+    const noteEl = document.getElementById('transferNote');
+    const immRow = document.getElementById('transferImmediateRow');
+    const immEl = document.getElementById('transferImmediate');
+    const delBtn = document.getElementById('deleteTransferBtn');
+    const subBtn = document.getElementById('transferSubmitBtn');
+
+    clearFieldError('transferToBank', 'transferBankErr');
+    clearFieldError('transferAmount', 'transferAmountErr');
+
+    if (tr) {
+      titleEl.textContent = '編輯內部轉帳';
+      idEl.value = tr.id;
+      populateTransferSelects(tr.fromBankId || state.banks[0].id, tr.toBankId || state.banks[1].id);
+      amtEl.value = String(tr.amount);
+      dateEl.value = tr.dueDate || todayISO();
+      noteEl.value = tr.title || '';
+      immRow.classList.add('hidden');
+      delBtn.classList.remove('hidden');
+      subBtn.textContent = '儲存修改';
+    } else {
+      titleEl.textContent = '內部轉帳';
+      idEl.value = '';
+      populateTransferSelects(state.banks[0].id, state.banks[1].id);
+      amtEl.value = '';
+      dateEl.value = todayISO();
+      noteEl.value = '';
+      immRow.classList.remove('hidden');
+      immEl.checked = true;
+      delBtn.classList.add('hidden');
+      subBtn.textContent = '確認轉帳';
+    }
+
+    transferDialog.showModal();
+    amtEl.focus();
+  }
+
+  document.getElementById('transferToBank').addEventListener('change', () => clearFieldError('transferToBank', 'transferBankErr'));
+  document.getElementById('transferFromBank').addEventListener('change', () => clearFieldError('transferToBank', 'transferBankErr'));
+  document.getElementById('transferAmount').addEventListener('input', () => clearFieldError('transferAmount', 'transferAmountErr'));
+
+  document.getElementById('swapTransferBanksBtn').addEventListener('click', () => {
+    const fromSel = document.getElementById('transferFromBank');
+    const toSel = document.getElementById('transferToBank');
+    const prevFrom = fromSel.value;
+    fromSel.value = toSel.value;
+    toSel.value = prevFrom;
+    clearFieldError('transferToBank', 'transferBankErr');
+  });
+
+  document.querySelectorAll('.quick-amt-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const amtInput = document.getElementById('transferAmount');
+      amtInput.value = chip.dataset.quickAmt;
+      clearFieldError('transferAmount', 'transferAmountErr');
+      amtInput.focus();
+    });
+  });
+
+  document.getElementById('transferForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const id = document.getElementById('transferId').value.trim();
+    const fromBankId = document.getElementById('transferFromBank').value;
+    const toBankId = document.getElementById('transferToBank').value;
+    const amount = parseAmount(document.getElementById('transferAmount').value);
+    const dueDate = document.getElementById('transferDate').value || todayISO();
+    const rawNote = document.getElementById('transferNote').value.trim();
+    const immediate = document.getElementById('transferImmediate').checked;
+
+    let firstInvalid = null;
+    if (!fromBankId || !toBankId || fromBankId === toBankId) {
+      setFieldError('transferToBank', 'transferBankErr', '轉出與轉入帳戶不能相同');
+      firstInvalid = firstInvalid || document.getElementById('transferToBank');
+    }
+    if (Number.isNaN(amount) || amount <= 0) {
+      setFieldError('transferAmount', 'transferAmountErr', '請輸入大於 0 的轉帳金額');
+      firstInvalid = firstInvalid || document.getElementById('transferAmount');
+    }
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return;
+    }
+
+    const fromBank = state.banks.find((b) => b.id === fromBankId);
+    const toBank = state.banks.find((b) => b.id === toBankId);
+    const title = rawNote || `${fromBank ? fromBank.name : '銀行'} → ${toBank ? toBank.name : '錢包'}`;
+
+    snapshotForUndo();
+    state.isDemo = false;
+
+    if (id) {
+      const existing = state.expenses.find((x) => x.id === id);
+      if (existing) {
+        existing.title = title;
+        existing.fromBankId = fromBankId;
+        existing.toBankId = toBankId;
+        existing.amount = amount;
+        existing.dueDate = dueDate;
+      }
+      showToast(`已更新轉帳紀錄「${title}」`, true);
+    } else {
+      if (immediate) {
+        if (fromBank) fromBank.balance = Math.round(((Number(fromBank.balance) || 0) - amount) * 100) / 100;
+        if (toBank) toBank.balance = Math.round(((Number(toBank.balance) || 0) + amount) * 100) / 100;
+      }
+      state.expenses.unshift({
+        id: uid('tr'),
+        kind: 'transfer',
+        title,
+        amount,
+        dueDate,
+        category: '內部轉帳',
+        fromBankId,
+        toBankId,
+        bankId: fromBankId,
+        recurring: false,
+        paid: Boolean(immediate),
+        source: 'manual'
+      });
+      showToast(
+        immediate
+          ? `已轉帳 ${fmtHKD(amount)}：${fromBank ? fromBank.name : ''} → ${toBank ? toBank.name : ''}`
+          : `已加入待轉帳 ${fmtHKD(amount)}：${fromBank ? fromBank.name : ''} → ${toBank ? toBank.name : ''}`,
+        true
+      );
+    }
+
+    saveState();
+    transferDialog.close();
+    render();
+  });
+
+  document.getElementById('deleteTransferBtn').addEventListener('click', () => {
+    const id = document.getElementById('transferId').value;
+    const tr = state.expenses.find((x) => x.id === id);
+    if (!tr) return;
+    snapshotForUndo();
+    state.expenses = state.expenses.filter((x) => x.id !== id);
+    state.isDemo = false;
+    saveState();
+    transferDialog.close();
+    render();
+    showToast(`已刪除轉帳紀錄「${tr.title}」（帳戶餘額不變）`, true);
+  });
+
   document.getElementById('openApplePayBtn').addEventListener('click', () => applePayDialog.showModal());
   document.getElementById('openBackupBtn').addEventListener('click', () => backupDialog.showModal());
   document.getElementById('openClearBtn').addEventListener('click', () => clearConfirmDialog.showModal());
+  document.getElementById('quickTransferBtn').addEventListener('click', () => openTransferModal(null));
+  document.getElementById('bankTransferBtn').addEventListener('click', () => openTransferModal(null));
 
   document.getElementById('jumpNextMonthBtn').addEventListener('click', (e) => {
     const target = e.currentTarget.dataset.targetMonth;

@@ -1040,6 +1040,24 @@ dialog::backdrop {
   padding-block: 0.2rem;
 }
 
+.swap-row {
+  display: flex;
+  justify-content: center;
+  margin-block: -0.35rem;
+}
+
+.quick-amt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.quick-amt-chip {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Apple Pay & Backup modal items */
 .stack-list {
   display: flex;
