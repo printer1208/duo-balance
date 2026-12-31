@@ -1,9 +1,9 @@
-const CACHE_NAME = 'duo-balance-v6';
+const CACHE_NAME = 'duo-balance-v7';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=6',
-  './app.js?v=6',
+  './styles.css?v=7',
+  './app.js?v=7',
   './manifest.json',
   './icons/icon.svg',
   './icons/icon-180.png',

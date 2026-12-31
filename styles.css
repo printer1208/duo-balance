@@ -310,10 +310,36 @@ input:user-invalid, select:user-invalid {
 
 .hero-top {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 0.85rem;
+}
+
+.hero-totals-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+}
+
+@container shell (inline-size >= 520px) {
+  .hero-totals-pair {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+}
+
+.hero-total-box {
+  border-radius: var(--radius-lg);
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-inline-size: 0;
+}
+
+.hero-total-projected {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
 }
 
 .hero-label-row {
@@ -325,16 +351,22 @@ input:user-invalid, select:user-invalid {
 
 .hero-label {
   font-size: 0.8rem;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--muted);
 }
 
+.hero-actual-figure {
+  font-size: clamp(1.55rem, 1.2rem + 1.6vw, 2.2rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
 .hero-balance {
-  font-size: clamp(2rem, 1.4rem + 2.5vw, 2.85rem);
+  font-size: clamp(1.85rem, 1.35rem + 2vw, 2.55rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.1;
-  margin-top: 0.2rem;
 }
 
 .hero-cta-group {

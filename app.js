@@ -176,9 +176,9 @@
   }
 
   function formatMonthHeading(m) {
-    if (m.offset === 0) return `現在（${m.year}年${m.month}月）・預計可用結餘`;
-    if (m.offset === 1) return `下月（${m.year}年${m.month}月）・預計可用結餘`;
-    return `將來（${m.year}年${m.month}月）・預計可用結餘`;
+    if (m.offset === 0) return `預計總額・現在（${m.year}年${m.month}月）`;
+    if (m.offset === 1) return `預計總額・下月（${m.year}年${m.month}月）`;
+    return `預計總額・將來（${m.year}年${m.month}月）`;
   }
 
   function buildMonthlyForecast(totalBank) {
@@ -424,17 +424,33 @@
     const dailySafe = netBalance > 0 ? netBalance / daysBasis : 0;
 
     document.getElementById('summary-heading').textContent = isAllView
-      ? '全部待處理・預計可用結餘'
+      ? '預計總額・全部待處理'
       : formatMonthHeading(activeForecast);
+
+    document.getElementById('actualTotalHeroDisplay').textContent = fmtHKD(totalBank);
+    document.getElementById('actualAccountsHeroSub').textContent = `${state.banks.length} 個銀行／錢包帳戶`;
+
+    const deltaVsActual = Math.round((netBalance - totalBank) * 100) / 100;
+    const deltaEl = document.getElementById('projectedDeltaDisplay');
+    if (deltaVsActual > 0) {
+      deltaEl.textContent = `較實際多 +${fmtHKD(deltaVsActual)}`;
+      deltaEl.style.color = 'var(--success)';
+    } else if (deltaVsActual < 0) {
+      deltaEl.textContent = `較實際少 ${fmtHKD(deltaVsActual)}`;
+      deltaEl.style.color = netBalance < 0 ? 'var(--error)' : 'var(--warning)';
+    } else {
+      deltaEl.textContent = '與目前實際總額相同';
+      deltaEl.style.color = 'var(--muted)';
+    }
 
     const noteEl = document.getElementById('selectedMonthNote');
     if (isAllView) {
-      noteEl.textContent = '以目前銀行總額，一次扣除全部未完成收支計算。';
+      noteEl.textContent = '以目前銀行實際總額，一次加減全部未完成收支計算。';
     } else if (activeForecast.offset === 0) {
       const count = activeForecast.incomes.length + activeForecast.expenses.length;
       noteEl.textContent = count > 0
         ? `本月尚有 ${count} 筆待處理收支（未來的月份項目已自動歸入相應月份）。`
-        : '本月目前沒有剩餘待處理收支，點選右方月份可看將來預估。';
+        : '本月目前沒有剩餘待處理收支，點選下方月份可看將來預估。';
     } else {
       const combined = [...activeForecast.incomes, ...activeForecast.expenses];
       if (combined.length > 0) {
