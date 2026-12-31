@@ -250,11 +250,15 @@
       const incomes = [];
       const expenses = [];
       const transfers = [];
-      const bankDeltaIn = {};
-      const bankDeltaOut = {};
+      const bankIncomeIn = {};
+      const bankExpenseOut = {};
+      const bankTransferIn = {};
+      const bankTransferOut = {};
       state.banks.forEach((b) => {
-        bankDeltaIn[b.id] = 0;
-        bankDeltaOut[b.id] = 0;
+        bankIncomeIn[b.id] = 0;
+        bankExpenseOut[b.id] = 0;
+        bankTransferIn[b.id] = 0;
+        bankTransferOut[b.id] = 0;
       });
 
       state.expenses.forEach((e) => {
@@ -284,45 +288,61 @@
           transfers.push({ ...projected });
         } else if (isIncomeItem(e)) {
           incomes.push(projected);
-          const targetId = (e.bankId && bankDeltaIn[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
-          if (targetId && bankDeltaIn[targetId] !== undefined) {
-            bankDeltaIn[targetId] = Math.round((bankDeltaIn[targetId] + amt) * 100) / 100;
+          const targetId = (e.bankId && bankIncomeIn[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
+          if (targetId && bankIncomeIn[targetId] !== undefined) {
+            bankIncomeIn[targetId] = Math.round((bankIncomeIn[targetId] + amt) * 100) / 100;
           }
         } else {
           expenses.push(projected);
-          const targetId = (e.bankId && bankDeltaOut[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
-          if (targetId && bankDeltaOut[targetId] !== undefined) {
-            bankDeltaOut[targetId] = Math.round((bankDeltaOut[targetId] + amt) * 100) / 100;
+          const targetId = (e.bankId && bankExpenseOut[e.bankId] !== undefined) ? e.bankId : state.banks[0]?.id;
+          if (targetId && bankExpenseOut[targetId] !== undefined) {
+            bankExpenseOut[targetId] = Math.round((bankExpenseOut[targetId] + amt) * 100) / 100;
           }
         }
       });
 
-      // Evaluate transfers against each source bank's available balance (start + income - expense)
-      const bankAvail = {};
+      // Evaluate transfers against pre-expense available balance (start + income), with multi-pass support for chained transfers (e.g. A -> B -> C)
+      const bankPreExpense = {};
       state.banks.forEach((b) => {
-        bankAvail[b.id] = Math.round((bankRunning[b.id] + bankDeltaIn[b.id] - bankDeltaOut[b.id]) * 100) / 100;
+        bankPreExpense[b.id] = Math.round((bankRunning[b.id] + bankIncomeIn[b.id]) * 100) / 100;
       });
+
+      const resolved = new Array(transfers.length).fill(false);
+      let progressed = true;
+      while (progressed) {
+        progressed = false;
+        transfers.forEach((tr, idx) => {
+          if (resolved[idx]) return;
+          const amt = Number(tr.amount) || 0;
+          const fromId = tr.fromBankId;
+          const toId = tr.toBankId;
+          const hasValidBanks = Boolean(
+            fromId && toId && fromId !== toId &&
+            bankPreExpense[fromId] !== undefined &&
+            bankPreExpense[toId] !== undefined
+          );
+          const avail = hasValidBanks ? bankPreExpense[fromId] : 0;
+          if (hasValidBanks && avail >= amt) {
+            resolved[idx] = true;
+            progressed = true;
+            bankPreExpense[fromId] = Math.round((bankPreExpense[fromId] - amt) * 100) / 100;
+            bankTransferOut[fromId] = Math.round((bankTransferOut[fromId] + amt) * 100) / 100;
+            bankPreExpense[toId] = Math.round((bankPreExpense[toId] + amt) * 100) / 100;
+            bankTransferIn[toId] = Math.round((bankTransferIn[toId] + amt) * 100) / 100;
+          }
+        });
+      }
 
       let insufficientTransferCount = 0;
-      transfers.forEach((tr) => {
+      transfers.forEach((tr, idx) => {
+        if (resolved[idx]) return;
         const amt = Number(tr.amount) || 0;
         const fromId = tr.fromBankId;
-        const toId = tr.toBankId;
-        const avail = fromId && bankAvail[fromId] !== undefined ? bankAvail[fromId] : 0;
-
-        if (!fromId || bankAvail[fromId] === undefined || avail < amt) {
-          tr._insufficientFunds = true;
-          tr._availableAmount = Math.max(0, avail);
-          tr._shortfall = Math.round((amt - Math.max(0, avail)) * 100) / 100;
-          insufficientTransferCount += 1;
-        } else {
-          bankAvail[fromId] = Math.round((bankAvail[fromId] - amt) * 100) / 100;
-          bankDeltaOut[fromId] = Math.round((bankDeltaOut[fromId] + amt) * 100) / 100;
-          if (toId && bankDeltaIn[toId] !== undefined) {
-            bankAvail[toId] = Math.round((bankAvail[toId] + amt) * 100) / 100;
-            bankDeltaIn[toId] = Math.round((bankDeltaIn[toId] + amt) * 100) / 100;
-          }
-        }
+        const avail = fromId && bankPreExpense[fromId] !== undefined ? bankPreExpense[fromId] : 0;
+        tr._insufficientFunds = true;
+        tr._availableAmount = Math.max(0, avail);
+        tr._shortfall = Math.round((amt - Math.max(0, avail)) * 100) / 100;
+        insufficientTransferCount += 1;
       });
 
       const incomeSum = Math.round(incomes.reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100) / 100;
@@ -332,10 +352,23 @@
       const bankSnapshots = {};
       state.banks.forEach((b) => {
         const start = bankRunning[b.id];
-        const dIn = bankDeltaIn[b.id];
-        const dOut = bankDeltaOut[b.id];
+        const incIn = bankIncomeIn[b.id];
+        const trIn = bankTransferIn[b.id];
+        const expOut = bankExpenseOut[b.id];
+        const trOut = bankTransferOut[b.id];
+        const dIn = Math.round((incIn + trIn) * 100) / 100;
+        const dOut = Math.round((expOut + trOut) * 100) / 100;
         const end = Math.round((start + dIn - dOut) * 100) / 100;
-        bankSnapshots[b.id] = { start, deltaIn: dIn, deltaOut: dOut, end };
+        bankSnapshots[b.id] = {
+          start,
+          incomeIn: incIn,
+          transferIn: trIn,
+          expenseOut: expOut,
+          transferOut: trOut,
+          deltaIn: dIn,
+          deltaOut: dOut,
+          end
+        };
         bankRunning[b.id] = end;
       });
 
@@ -752,11 +785,15 @@
       const meta = document.createElement('span');
       meta.className = 'breakdown-row-meta';
       if (kindLabel === 'transfer') {
-        const baseMeta = `${bankNameById(item.fromBankId)} → ${bankNameById(item.toBankId)} · ${item.dueDate || ''}`;
-        meta.textContent = item._insufficientFunds
-          ? `${baseMeta}（轉出帳戶可用僅 ${fmtHKD(item._availableAmount)}，短缺 ${fmtHKD(item._shortfall)}）`
-          : baseMeta;
-        if (item._insufficientFunds) meta.style.color = 'var(--error)';
+        const fromName = bankNameById(item.fromBankId);
+        const toName = bankNameById(item.toBankId);
+        const dateSuffix = item.dueDate ? ` · ${item.dueDate}` : '';
+        if (item._insufficientFunds) {
+          meta.textContent = `${fromName} → ${toName}（${fromName} 期初＋收入僅 ${fmtHKD(item._availableAmount)}，短缺 ${fmtHKD(item._shortfall)}）${dateSuffix}`;
+          meta.style.color = 'var(--error)';
+        } else {
+          meta.textContent = `${fromName}（轉出 -${fmtHKD(item.amount)}）→ ${toName}（轉入 +${fmtHKD(item.amount)}）${dateSuffix}`;
+        }
       } else {
         const acct = item.bankId ? bankNameById(item.bankId) : (state.banks[0]?.name || '主帳戶');
         meta.textContent = `${item.category || ''} · ${acct} · ${item.dueDate || ''}`;
@@ -925,7 +962,16 @@
         const grid = document.createElement('div');
         grid.className = 'breakdown-bank-grid';
         state.banks.forEach((b) => {
-          const snap = f.bankSnapshots[b.id] || { start: b.balance, deltaIn: 0, deltaOut: 0, end: b.balance };
+          const snap = f.bankSnapshots[b.id] || {
+            start: b.balance,
+            incomeIn: 0,
+            transferIn: 0,
+            expenseOut: 0,
+            transferOut: 0,
+            deltaIn: 0,
+            deltaOut: 0,
+            end: b.balance
+          };
           const card = document.createElement('div');
           card.className = 'breakdown-bank-card tabular-nums';
 
@@ -940,7 +986,13 @@
 
           const sub = document.createElement('span');
           sub.className = 'breakdown-row-meta';
-          sub.textContent = `期初 ${fmtHKD(snap.start)} ＋ ${fmtHKD(snap.deltaIn)} − ${fmtHKD(snap.deltaOut)}`;
+          const flowParts = [`期初 ${fmtHKD(snap.start)}`];
+          if (snap.incomeIn > 0) flowParts.push(`收入 +${fmtHKD(snap.incomeIn)}`);
+          if (snap.transferIn > 0) flowParts.push(`轉入 +${fmtHKD(snap.transferIn)}`);
+          if (snap.transferOut > 0) flowParts.push(`轉出 -${fmtHKD(snap.transferOut)}`);
+          if (snap.expenseOut > 0) flowParts.push(`支出 -${fmtHKD(snap.expenseOut)}`);
+          if (flowParts.length === 1) flowParts.push('本月無變動');
+          sub.textContent = flowParts.join(' · ');
 
           card.append(top, sub);
           grid.appendChild(card);
@@ -1051,31 +1103,65 @@
     }
     empty.classList.add('hidden');
 
-    state.banks.forEach((bank) => {
-      let plannedIn = 0;
-      let plannedOut = 0;
-      let afterBank = Number(bank.balance) || 0;
-
-      if (!isAllView && activeForecast && activeForecast.bankSnapshots && activeForecast.bankSnapshots[bank.id]) {
-        const snap = activeForecast.bankSnapshots[bank.id];
-        plannedIn = snap.deltaIn;
-        plannedOut = snap.deltaOut;
-        afterBank = snap.end;
-      } else {
-        plannedOut = state.expenses
-          .filter((e) => !e.paid && (
-            (isExpenseItem(e) && e.bankId === bank.id) ||
-            (isTransferItem(e) && e.fromBankId === bank.id)
-          ))
-          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-        plannedIn = state.expenses
-          .filter((e) => !e.paid && (
-            (isIncomeItem(e) && e.bankId === bank.id) ||
-            (isTransferItem(e) && e.toBankId === bank.id)
-          ))
-          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-        afterBank = Math.round(((Number(bank.balance) || 0) + plannedIn - plannedOut) * 100) / 100;
+    // In "全部待處理" view, evaluate pending transfers against pre-expense available balance (start + pending income)
+    const allViewSnapshots = {};
+    if (isAllView) {
+      const preExp = {};
+      state.banks.forEach((b) => {
+        const start = Math.round((Number(b.balance) || 0) * 100) / 100;
+        const incomeIn = Math.round(
+          state.expenses
+            .filter((e) => !e.paid && isIncomeItem(e) && ((e.bankId && e.bankId === b.id) || (!e.bankId && b.id === state.banks[0]?.id)))
+            .reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100
+        ) / 100;
+        const expenseOut = Math.round(
+          state.expenses
+            .filter((e) => !e.paid && isExpenseItem(e) && ((e.bankId && e.bankId === b.id) || (!e.bankId && b.id === state.banks[0]?.id)))
+            .reduce((sum, e) => sum + (Number(e.amount) || 0), 0) * 100
+        ) / 100;
+        allViewSnapshots[b.id] = { start, incomeIn, transferIn: 0, expenseOut, transferOut: 0, end: start };
+        preExp[b.id] = Math.round((start + incomeIn) * 100) / 100;
+      });
+      const pendingTransfers = state.expenses.filter((e) => !e.paid && isTransferItem(e));
+      const resolved = new Array(pendingTransfers.length).fill(false);
+      let progressed = true;
+      while (progressed) {
+        progressed = false;
+        pendingTransfers.forEach((tr, idx) => {
+          if (resolved[idx]) return;
+          const amt = Number(tr.amount) || 0;
+          const fromId = tr.fromBankId;
+          const toId = tr.toBankId;
+          const valid = Boolean(fromId && toId && fromId !== toId && preExp[fromId] !== undefined && preExp[toId] !== undefined);
+          if (valid && preExp[fromId] >= amt) {
+            resolved[idx] = true;
+            progressed = true;
+            preExp[fromId] = Math.round((preExp[fromId] - amt) * 100) / 100;
+            preExp[toId] = Math.round((preExp[toId] + amt) * 100) / 100;
+            allViewSnapshots[fromId].transferOut = Math.round((allViewSnapshots[fromId].transferOut + amt) * 100) / 100;
+            allViewSnapshots[toId].transferIn = Math.round((allViewSnapshots[toId].transferIn + amt) * 100) / 100;
+          }
+        });
       }
+      state.banks.forEach((b) => {
+        const s = allViewSnapshots[b.id];
+        s.end = Math.round((s.start + s.incomeIn + s.transferIn - s.expenseOut - s.transferOut) * 100) / 100;
+      });
+    }
+
+    state.banks.forEach((bank) => {
+      const snap = (!isAllView && activeForecast && activeForecast.bankSnapshots && activeForecast.bankSnapshots[bank.id])
+        ? activeForecast.bankSnapshots[bank.id]
+        : (allViewSnapshots[bank.id] || {
+          start: Number(bank.balance) || 0,
+          incomeIn: 0,
+          transferIn: 0,
+          expenseOut: 0,
+          transferOut: 0,
+          end: Number(bank.balance) || 0
+        });
+      const afterBank = snap.end;
+      const hasFlow = snap.incomeIn > 0 || snap.transferIn > 0 || snap.transferOut > 0 || snap.expenseOut > 0;
 
       const li = document.createElement('li');
       li.className = 'bank-row';
@@ -1100,11 +1186,13 @@
       const sub = document.createElement('p');
       sub.className = 'row-meta';
       const monthPrefix = (!isAllView && activeForecast) ? `${activeForecast.month}月預計` : '預計';
-      if (plannedIn > 0 || plannedOut > 0 || (!isAllView && activeForecast && activeForecast.offset > 0)) {
+      if (hasFlow || (!isAllView && activeForecast && activeForecast.offset > 0)) {
         const parts = [];
-        if (plannedIn > 0) parts.push(`+${fmtHKD(plannedIn)}`);
-        if (plannedOut > 0) parts.push(`-${fmtHKD(plannedOut)}`);
-        const deltaText = parts.length ? `（該月 ${parts.join(' / ')}）` : '（該月無變動）';
+        if (snap.incomeIn > 0) parts.push(`收入 +${fmtHKD(snap.incomeIn)}`);
+        if (snap.transferIn > 0) parts.push(`轉入 +${fmtHKD(snap.transferIn)}`);
+        if (snap.transferOut > 0) parts.push(`轉出 -${fmtHKD(snap.transferOut)}`);
+        if (snap.expenseOut > 0) parts.push(`支出 -${fmtHKD(snap.expenseOut)}`);
+        const deltaText = parts.length ? `（${parts.join(' / ')}）` : '（該月無變動）';
         sub.textContent = `${monthPrefix} ${fmtHKD(afterBank)} ${deltaText}`;
         if (afterBank < 0) sub.style.color = 'var(--error)';
       } else if (bank.note) {
@@ -1310,6 +1398,13 @@
         topRow.appendChild(rec);
       }
 
+      if (transfer && exp._insufficientFunds) {
+        const warnPill = document.createElement('span');
+        warnPill.className = 'pill pill-error';
+        warnPill.textContent = '⚠ 餘額不足未轉出';
+        topRow.appendChild(warnPill);
+      }
+
       if (exp.source === 'apple-pay') {
         const ap = document.createElement('span');
         ap.className = 'pill pill-success';
@@ -1320,8 +1415,14 @@
       const metaRow = document.createElement('span');
       metaRow.className = 'row-meta';
       if (transfer) {
-        const route = `${fromBank ? fromBank.name : '原帳戶'} → ${toBank ? toBank.name : '目標帳戶'}`;
-        metaRow.textContent = `${route} · ${formatShortDate(exp.dueDate)}`;
+        const fromName = fromBank ? fromBank.name : '原帳戶';
+        const toName = toBank ? toBank.name : '目標帳戶';
+        if (exp._insufficientFunds) {
+          metaRow.textContent = `${fromName} → ${toName}（${fromName} 期初＋收入僅 ${fmtHKD(exp._availableAmount)}，短缺 ${fmtHKD(exp._shortfall)}） · ${formatShortDate(exp.dueDate)}`;
+          metaRow.style.color = 'var(--error)';
+        } else {
+          metaRow.textContent = `${fromName}（轉出 -${fmtHKD(exp.amount)}）→ ${toName}（轉入 +${fmtHKD(exp.amount)}） · ${formatShortDate(exp.dueDate)}`;
+        }
       } else {
         const parts = [exp.category || (income ? '其他收入' : '其他'), formatShortDate(exp.dueDate)];
         if (bank) parts.push(bank.name);
@@ -1336,7 +1437,7 @@
       const amtSpan = document.createElement('span');
       amtSpan.className = 'expense-amt tabular-nums';
       if (transfer) {
-        amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--primary)';
+        amtSpan.style.color = exp._insufficientFunds ? 'var(--error)' : (exp.paid ? 'var(--muted)' : 'var(--primary)');
         amtSpan.textContent = `⇄ ${fmtHKD(exp.amount)}`;
       } else if (income) {
         amtSpan.style.color = exp.paid ? 'var(--muted)' : 'var(--success)';
@@ -1349,7 +1450,7 @@
       const statusTag = document.createElement('span');
       statusTag.className = 'expense-status';
       if (transfer) {
-        statusTag.textContent = exp.paid ? '已轉帳' : '待轉帳';
+        statusTag.textContent = exp._insufficientFunds ? '未轉出' : (exp.paid ? '已轉帳' : '待轉帳');
       } else if (income) {
         statusTag.textContent = exp.paid ? '已入帳' : '待入帳';
       } else {
@@ -2148,6 +2249,7 @@
         existing.title = title;
         existing.fromBankId = fromBankId;
         existing.toBankId = toBankId;
+        existing.bankId = fromBankId;
         existing.amount = amount;
         existing.dueDate = dueDate;
         existing.recurring = recurring;
@@ -2254,7 +2356,28 @@
         rows.push([mLabel, '支出', x.title, x.dueDate || '', bankName(x.bankId), x.recurring ? '是' : '否', -x.amount, '', '']);
       });
       (f.transfers || []).forEach((x) => {
-        rows.push([mLabel, '內部轉帳', x.title, x.dueDate || '', `${bankName(x.fromBankId)} -> ${bankName(x.toBankId)}`, x.recurring ? '是' : '否', x.amount, '', '']);
+        const fromN = bankName(x.fromBankId);
+        const toN = bankName(x.toBankId);
+        const typeText = x._insufficientFunds ? '內部轉帳（餘額不足未轉出）' : '內部轉帳';
+        const routeText = x._insufficientFunds
+          ? `${fromN} -> ${toN}（可用 ${x._availableAmount}，短缺 ${x._shortfall}）`
+          : `${fromN}（轉出 -${x.amount}）-> ${toN}（轉入 +${x.amount}）`;
+        rows.push([mLabel, typeText, x.title, x.dueDate || '', routeText, x.recurring ? '是' : '否', x._insufficientFunds ? 0 : x.amount, '', '']);
+      });
+      state.banks.forEach((b) => {
+        const snap = f.bankSnapshots[b.id];
+        if (!snap) return;
+        rows.push([
+          mLabel,
+          '帳戶對帳',
+          b.name,
+          '',
+          `收入 +${snap.incomeIn} / 轉入 +${snap.transferIn} / 轉出 -${snap.transferOut} / 支出 -${snap.expenseOut}`,
+          '',
+          Math.round((snap.end - snap.start) * 100) / 100,
+          snap.start,
+          snap.end
+        ]);
       });
     });
 
